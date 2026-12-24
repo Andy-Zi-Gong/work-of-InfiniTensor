@@ -1,0 +1,577 @@
+﻿From 95bb17d5afb5c589847cfd1874bdb79d96495654 Mon Sep 17 00:00:00 2001
+From: Andy Gong <andy.gong@example.com>
+Date: Fri, 25 Dec 2026 01:03:08 +0800
+Subject: [PATCH] [kv_connector][mooncake] revoke expired producer sends before
+ freeing KV blocks
+
+---
+ .github/workflows/ci_test.yml                 |   4 +-
+ .../mooncake/mooncake_connector_worker.py     | 110 +++++-
+ test/runtime/test_mooncake_send_expiry.py     | 326 ++++++++++++++++++
+ 3 files changed, 424 insertions(+), 16 deletions(-)
+ create mode 100644 test/runtime/test_mooncake_send_expiry.py
+
+diff --git a/.github/workflows/ci_test.yml b/.github/workflows/ci_test.yml
+index 1678fe7..de24b35 100644
+--- a/.github/workflows/ci_test.yml
++++ b/.github/workflows/ci_test.yml
+@@ -20,11 +20,11 @@ jobs:
+         with:
+           python-version: '3.11'
+       - name: Install host test dependency
+-        run: python -m pip install numpy==2.3.5 pytest fastapi uvicorn httpx jsonschema jinja2
++        run: python -m pip install numpy==2.3.5 pytest fastapi uvicorn httpx jsonschema jinja2 msgspec pyzmq
+       - name: Run selected host checks
+         run: |
+           python -m unittest discover -s test/scripts -p "test_base_config_device_detection.py" -v
+-          python -m pytest test/service/test_agent_protocol.py test/service/test_processor_contracts.py test/service/test_clover_server.py -q
++          python -m pytest test/service/test_agent_protocol.py test/service/test_processor_contracts.py test/service/test_clover_server.py test/runtime/test_mooncake_send_expiry.py -q
+ 
+   check-format:
+     name: Check Format
+diff --git a/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py b/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py
+index 50b01b4..0921484 100644
+--- a/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py
++++ b/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py
+@@ -92,6 +92,13 @@ class SendBlockMeta:
+     sending: int = 0
+ 
+ 
++# How long a revoked transfer is remembered on the producer.  A late pull that
++# arrives while the tombstone is alive gets an immediate failure (the receiver
++# then falls back to a local prefill) instead of waiting for the producer to
++# become ready again.
++REVOKED_SEND_TOMBSTONE_SECONDS = 900
++
++
+ class MooncakeAgentMetadata(
+     msgspec.Struct,
+     omit_defaults=True,  # type: ignore[call-arg]
+@@ -211,6 +218,10 @@ class MooncakeConnectorWorker:
+ 
+             self.reqs_need_send_timeout: list[TransferId] = []
+ 
++            # Transfers whose blocks were returned to the allocator:
++            # transfer_id -> perf_counter() deadline of the tombstone.
++            self._revoked_send_transfers: dict[TransferId, float] = {}
++
+         if self.is_kv_consumer:
+             self.finished_recving_reqs: set[ReqId] = set()
+             self._tp_size: dict[EngineId, int] = {self.engine_id: self.tp_size}
+@@ -348,6 +359,7 @@ class MooncakeConnectorWorker:
+         self, identity: bytes, sock: zmq.asyncio.Socket, meta: MooncakeXferMetadata
+     ):
+         pending_reqs: dict[ReqId, SendBlockMeta] = {}
++        revoked_reqs: list[ReqId] = []
+         remote_tp_ranks = [0]
+         if self.tp_rank not in remote_tp_ranks:
+             # This D worker does not pair with the P worker.
+@@ -355,6 +367,11 @@ class MooncakeConnectorWorker:
+                 f"MooncakeConnectorWorker: This P tp_rank {self.tp_rank} not match with remote D target ranks {remote_tp_ranks}"
+             )
+         for d_req_id, (transfer_id, _) in meta.req_blocks.items():
++            if transfer_id in self._revoked_send_transfers:
++                # The producer already returned these blocks to its allocator.
++                # Never build transfer addresses for them again.
++                revoked_reqs.append(d_req_id)
++                continue
+             if transfer_id not in self.reqs_need_send:
+                 # This req is not enqueued in P side yet, create it here.
+                 self.reqs_need_send[transfer_id] = SendBlockMeta(
+@@ -366,6 +383,13 @@ class MooncakeConnectorWorker:
+             send_meta = self.reqs_need_send[transfer_id]
+             pending_reqs[d_req_id] = send_meta
+ 
++        if revoked_reqs:
++            await self._reply_revoked_reqs(
++                sock, identity, revoked_reqs, more_replies=bool(pending_reqs)
++            )
++            if not pending_reqs:
++                return
++
+         async def wait_and_ret(
+             d_req_id: ReqId, send_meta: SendBlockMeta
+         ) -> tuple[ReqId, SendBlockMeta]:
+@@ -416,6 +440,7 @@ class MooncakeConnectorWorker:
+                 else MooncakeXferResponseStatus.FINISH
+             )
+             ready_reqs: list[tuple[ReqId, SendBlockMeta]] = []
++            revoked_reqs = []
+             for task in done_tasks:
+                 d_req_id, send_meta = task.result()
+                 del pending_reqs[d_req_id]
+@@ -427,14 +452,25 @@ class MooncakeConnectorWorker:
+                         self.resolve_need_send(send_meta, remote_tp_ranks)
+                     ready_reqs.append((d_req_id, send_meta))
+                 else:
+-                    # Otherwise (expired, very unlikely), just forget it.
++                    # The entry was revoked while this pull was waiting.  Its
++                    # blocks may already be reallocated, so report a failure
++                    # that lets the receiver fall back to a local prefill.
+                     logger.warning(
+-                        "Request %s expired before sending on P side.", d_req_id
+-                    )
+-
+-                    raise RuntimeError(
+-                        f"MooncakeConnectorWorker: Request {d_req_id} expired before sending on P side."
++                        "Request %s was revoked before sending on P side.", d_req_id
+                     )
++                    revoked_reqs.append(d_req_id)
++
++            if revoked_reqs:
++                await self._reply_revoked_reqs(
++                    sock,
++                    identity,
++                    revoked_reqs,
++                    more_replies=bool(wait_tasks or ready_reqs),
++                )
++                if not ready_reqs:
++                    if not wait_tasks:
++                        return
++                    continue
+ 
+             (
+                 src_ptrs,
+@@ -515,6 +551,26 @@ class MooncakeConnectorWorker:
+                 )
+                 await sock.send_multipart((identity, self._encoder.encode(response)))
+ 
++    async def _reply_revoked_reqs(
++        self,
++        sock: zmq.asyncio.Socket,
++        identity: bytes,
++        d_req_ids: list[ReqId],
++        more_replies: bool,
++    ) -> None:
++        """Fail pulls whose transfer the producer already revoked."""
++        response = MooncakeXferResponse(
++            status=(
++                MooncakeXferResponseStatus.CONTINUE
++                if more_replies
++                else MooncakeXferResponseStatus.FINISH
++            ),
++            reqs_ids=d_req_ids,
++            reqs_statues=[MooncakeXferReqStatus.XFER_FAIL] * len(d_req_ids),
++            msg="Transfer revoked: the producer released its KV blocks.",
++        )
++        await sock.send_multipart((identity, self._encoder.encode(response)))
++
+     def resolve_need_send(self, send_meta: SendBlockMeta, remote_tp_ranks: list[int]):
+         # Prepare for heterogeneous TP (one P pairs to multiple D)
+         send_meta.need_send = len(remote_tp_ranks)
+@@ -780,23 +836,33 @@ class MooncakeConnectorWorker:
+         # Handle timeout to avoid stranding blocks on remote.
+         now = time.perf_counter()
+ 
+-        for transfer_id, send_meta in self.reqs_need_send.items():
++        for transfer_id, deadline in list(self._revoked_send_transfers.items()):
++            if deadline <= now:
++                del self._revoked_send_transfers[transfer_id]
++
++        for transfer_id, send_meta in list(self.reqs_need_send.items()):
+             if (
+                 send_meta.p_req_id
+                 and send_meta.expire_time < now
+                 and send_meta.sending == 0
+             ):
+                 logger.warning(
+-                    "Request %s timed out after %d seconds without "
+-                    "being sent. don't freeing its blocks on the producer side.",
++                    "Request %s timed out after %d seconds without being sent; "
++                    "revoking transfer %s and returning its blocks.",
+                     send_meta.p_req_id,
+                     480,
++                    transfer_id,
+                 )
+ 
+-                # reset time
+-                send_meta.expire_time = time.perf_counter() + 480
++                # Revoke before telling the scheduler to free these blocks.
++                # Leaving the entry in reqs_need_send would let a late pull
++                # find a ready entry and build source addresses for released
++                # (and possibly reallocated) blocks.
++                self.reqs_need_send.pop(transfer_id, None)
++                self._revoked_send_transfers[transfer_id] = (
++                    now + REVOKED_SEND_TOMBSTONE_SECONDS
++                )
+ 
+-                # TODO: mv timeout reqs to finished_sending_reqs set
+                 finished_sending_reqs.add(send_meta.p_req_id)
+ 
+         return finished_sending_reqs
+@@ -1107,7 +1173,16 @@ class MooncakeConnectorWorker:
+         for p_req_id, (transfer_id, block_ids) in metadata.reqs_to_send.items():
+             if block_ids:
+                 # Already gone through request_finished()
+-                send_meta = self.reqs_need_send[transfer_id]
++                send_meta = self.reqs_need_send.get(transfer_id)
++                if send_meta is None:
++                    if transfer_id in self._revoked_send_transfers:
++                        logger.warning(
++                            "Ignore send metadata for revoked transfer %s (req %s).",
++                            transfer_id,
++                            p_req_id,
++                        )
++                        continue
++                    raise KeyError(transfer_id)
+                 send_meta.p_req_id = p_req_id
+                 send_meta.local_block_ids = block_ids
+                 send_meta.expire_time = time.perf_counter() + 480
+@@ -1117,6 +1192,13 @@ class MooncakeConnectorWorker:
+                 # but not reach request_finished() yet
+                 # This may be already created by send_kv_to_decode()
+                 # when D is sending MooncakeXferMetadata.
++                if transfer_id in self._revoked_send_transfers:
++                    logger.warning(
++                        "Ignore allocation metadata for revoked transfer %s (req %s).",
++                        transfer_id,
++                        p_req_id,
++                    )
++                    continue
+                 if transfer_id not in self.reqs_need_send:
+                     self.reqs_need_send[transfer_id] = SendBlockMeta(
+                         p_req_id=p_req_id,
+@@ -1125,7 +1207,7 @@ class MooncakeConnectorWorker:
+                         ready=asyncio.Event(),
+                     )
+         for transfer_id in metadata.reqs_not_processed:
+-            send_meta = self.reqs_need_send.pop(transfer_id)
++            send_meta = self.reqs_need_send.pop(transfer_id, None)
+             if send_meta:
+                 assert not send_meta.ready.is_set()
+ 
+diff --git a/test/runtime/test_mooncake_send_expiry.py b/test/runtime/test_mooncake_send_expiry.py
+new file mode 100644
+index 0000000..4b50f27
+--- /dev/null
++++ b/test/runtime/test_mooncake_send_expiry.py
+@@ -0,0 +1,326 @@
++"""CPU-only regression tests for Mooncake producer send revocation.
++
++An expired producer send must give up ownership of its KV blocks before the
++scheduler is told to free them, and a late pull must never build transfer
++addresses from those released blocks (InfiniTensor/InfiniLM#599).
++"""
++
++import asyncio
++import dataclasses
++import importlib.util
++import pathlib
++import sys
++import time
++import types
++from unittest import mock
++
++import msgspec
++
++ROOT = pathlib.Path(__file__).resolve().parents[2]
++WORKER_PATH = (
++    ROOT / "python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py"
++)
++
++
++@dataclasses.dataclass
++class _StubPullReqMeta:
++    d_req_id: str
++    local_block_ids: list
++    pull_tasks_count: int = 0
++
++
++def _module(name, **attrs):
++    module = types.ModuleType(name)
++    module.__path__ = []
++    for key, value in attrs.items():
++        setattr(module, key, value)
++    return module
++
++
++def _load_worker():
++    connector = _module(
++        "infinilm.kv_connector.mooncake.mooncake_connector",
++        MooncakeConnectorMetadata=type("MooncakeConnectorMetadata", (), {}),
++        PullReqMeta=_StubPullReqMeta,
++    )
++    utils = _module(
++        "infinilm.kv_connector.mooncake.mooncake_utils",
++        **{
++            name: (lambda *args, **kwargs: None)
++            for name in (
++                "MooncakeBootstrapServer",
++                "RegisterWorkerPayload",
++                "get_ip",
++                "get_mooncake_bootstrap_addr",
++                "make_zmq_path",
++                "make_zmq_socket",
++                "should_launch_bootstrap_server",
++            )
++        },
++    )
++    stubs = {
++        "infinilm": _module("infinilm"),
++        "infinilm._core": _module("infinilm._core", Tensor=object, bfloat16=object()),
++        "infinilm.kv_connector": _module("infinilm.kv_connector"),
++        "infinilm.kv_connector.mooncake": _module("infinilm.kv_connector.mooncake"),
++        connector.__name__: connector,
++        utils.__name__: utils,
++        "mooncake": _module("mooncake"),
++        "mooncake.engine": _module("mooncake.engine", TransferEngine=object),
++    }
++    stubs["infinilm"]._core = stubs["infinilm._core"]
++    name = "infinilm.kv_connector.mooncake.mooncake_connector_worker"
++    spec = importlib.util.spec_from_file_location(name, WORKER_PATH)
++    module = importlib.util.module_from_spec(spec)
++    stubs[name] = module
++    with mock.patch.dict(sys.modules, stubs):
++        spec.loader.exec_module(module)
++    return module
++
++
++worker_module = _load_worker()
++MooncakeConnectorWorker = worker_module.MooncakeConnectorWorker
++MooncakeXferMetadata = worker_module.MooncakeXferMetadata
++MooncakeXferResponse = worker_module.MooncakeXferResponse
++MooncakeXferResponseStatus = worker_module.MooncakeXferResponseStatus
++MooncakeXferReqStatus = worker_module.MooncakeXferReqStatus
++SendBlockMeta = worker_module.SendBlockMeta
++_decoder = msgspec.msgpack.Decoder(MooncakeXferResponse)
++
++
++class _Engine:
++    def __init__(self):
++        self.calls = []
++
++    def batch_transfer_sync_write(self, session, src, dst, lengths):
++        self.calls.append((session, list(src), list(dst), list(lengths)))
++        return 0
++
++
++class _Sock:
++    def __init__(self):
++        self.sent = []
++
++    async def send_multipart(self, parts):
++        self.sent.append(parts)
++
++
++class _ForbiddenEngine:
++    """Fails the test if a revoked transfer reaches the transfer engine."""
++
++    def __getattr__(self, name):
++        raise AssertionError(f"revoked transfer touched engine.{name}")
++
++
++def _producer():
++    worker = object.__new__(MooncakeConnectorWorker)
++    worker.async_zmq_ctx = types.SimpleNamespace(term=lambda: None)
++    worker.is_kv_consumer = True
++    worker.is_kv_producer = True
++    worker.tp_rank = 0
++    worker.reqs_need_send = {}
++    worker._revoked_send_transfers = {}
++    worker.finished_sending_reqs = set()
++    worker.kv_caches_base_addr = [1000, 2000]
++    worker.block_len = 64
++    worker._encoder = msgspec.msgpack.Encoder()
++    return worker
++
++
++def _send_meta(p_req_id, transfer_id, local_block_ids, expire_time):
++    send_meta = SendBlockMeta(
++        p_req_id=p_req_id,
++        transfer_id=transfer_id,
++        local_block_ids=local_block_ids,
++        ready=asyncio.Event(),
++        expire_time=expire_time,
++    )
++    send_meta.ready.set()
++    return send_meta
++
++
++def _pull_meta(req_blocks):
++    return MooncakeXferMetadata(
++        remote_hostname="consumer-host",
++        remote_port=12345,
++        remote_tp_size=1,
++        remote_tp_rank=0,
++        req_blocks=req_blocks,
++        kv_caches_base_addr=[5000, 6000],
++        kv_flag_addr=[],
++    )
++
++
++def _responses(sock):
++    return [_decoder.decode(parts[1]) for parts in sock.sent]
++
++
++def test_expired_send_is_revoked_when_reported_to_scheduler():
++    worker = _producer()
++    worker.reqs_need_send["xfer-1"] = _send_meta(
++        "p-1", "xfer-1", [3], time.perf_counter() - 1
++    )
++
++    assert asyncio.run(worker.fetch_finished_sending_reqs()) == {"p-1"}
++    # The scheduler will now free these blocks, so the send entry must be gone
++    # and later address construction must be refused.
++    assert "xfer-1" not in worker.reqs_need_send
++    assert "xfer-1" in worker._revoked_send_transfers
++    # The same request is not reported again on every later fetch.
++    assert asyncio.run(worker.fetch_finished_sending_reqs()) == set()
++
++
++def test_late_pull_after_expiry_fails_without_touching_released_blocks():
++    worker = _producer()
++    worker.engine = _ForbiddenEngine()
++    worker.reqs_need_send["xfer-1"] = _send_meta(
++        "p-1", "xfer-1", [3], time.perf_counter() - 1
++    )
++    assert asyncio.run(worker.fetch_finished_sending_reqs()) == {"p-1"}
++
++    sock = _Sock()
++    asyncio.run(
++        worker.send_kv_to_decode(
++            b"consumer", sock, _pull_meta({"d-1": ("xfer-1", [0])})
++        )
++    )
++
++    responses = _responses(sock)
++    assert len(responses) == 1
++    assert responses[0].status == MooncakeXferResponseStatus.FINISH
++    assert responses[0].reqs_ids == ["d-1"]
++    assert responses[0].reqs_statues == [MooncakeXferReqStatus.XFER_FAIL]
++    assert "revoked" in responses[0].msg.lower()
++
++
++def test_live_pull_still_transfers_from_the_producer_blocks():
++    async def scenario():
++        worker = _producer()
++        worker.engine = _Engine()
++        worker.sender_loop = asyncio.get_running_loop()
++        worker._sender_executor = None
++        worker.reqs_need_send["xfer-1"] = _send_meta(
++            "p-1", "xfer-1", [3], time.perf_counter() + 60
++        )
++        sock = _Sock()
++        await worker.send_kv_to_decode(
++            b"consumer", sock, _pull_meta({"d-1": ("xfer-1", [0])})
++        )
++        return worker, sock
++
++    worker, sock = asyncio.run(scenario())
++    assert worker.engine.calls == [
++        ("consumer-host:12345", [1192, 2192], [5000, 6000], [64, 64])
++    ]
++    responses = _responses(sock)
++    assert len(responses) == 1
++    assert responses[0].status == MooncakeXferResponseStatus.FINISH
++    assert responses[0].reqs_statues == [MooncakeXferReqStatus.SUCCESS]
++    assert worker.reqs_need_send == {}
++    assert worker.finished_sending_reqs == {"p-1"}
++
++
++def test_pull_reports_revoked_and_live_transfers_separately():
++    async def scenario():
++        worker = _producer()
++        worker.engine = _Engine()
++        worker.sender_loop = asyncio.get_running_loop()
++        worker._sender_executor = None
++        worker.reqs_need_send["xfer-live"] = _send_meta(
++            "p-live", "xfer-live", [2], time.perf_counter() + 60
++        )
++        worker._revoked_send_transfers["xfer-dead"] = time.perf_counter() + 900
++        sock = _Sock()
++        await worker.send_kv_to_decode(
++            b"consumer",
++            sock,
++            _pull_meta(
++                {
++                    "d-dead": ("xfer-dead", [0]),
++                    "d-live": ("xfer-live", [4]),
++                }
++            ),
++        )
++        return worker, sock
++
++    worker, sock = asyncio.run(scenario())
++    responses = _responses(sock)
++    assert [response.status for response in responses] == [
++        MooncakeXferResponseStatus.CONTINUE,
++        MooncakeXferResponseStatus.FINISH,
++    ]
++    assert responses[0].reqs_ids == ["d-dead"]
++    assert responses[0].reqs_statues == [MooncakeXferReqStatus.XFER_FAIL]
++    assert responses[1].reqs_ids == ["d-live"]
++    assert responses[1].reqs_statues == [MooncakeXferReqStatus.SUCCESS]
++    assert worker.engine.calls == [
++        ("consumer-host:12345", [1128, 2128], [5256, 6256], [64, 64])
++    ]
++    assert worker.finished_sending_reqs == {"p-live"}
++
++
++def test_revoked_transfer_is_not_resurrected_by_late_metadata():
++    worker = _producer()
++    worker._revoked_send_transfers["xfer-1"] = time.perf_counter() + 900
++    metadata = types.SimpleNamespace(
++        reqs_to_send={
++            "p-1": ("xfer-1", [3]),
++            "p-2": ("xfer-live", []),
++        },
++        reqs_not_processed={"xfer-1"},
++    )
++    asyncio.run(worker.record_send_reqs(metadata))
++
++    assert "xfer-1" not in worker.reqs_need_send
++    assert "xfer-live" in worker.reqs_need_send
++
++
++def test_receiver_treats_revoked_reply_as_a_failed_receive():
++    worker = object.__new__(MooncakeConnectorWorker)
++    worker.async_zmq_ctx = types.SimpleNamespace(term=lambda: None)
++    worker.is_kv_consumer = True
++    worker.is_kv_producer = True
++    worker.timeout_reqs_to_recv = {}
++    worker.xfer_failed_recving_reqs_ids = set()
++    response = MooncakeXferResponse(
++        status=MooncakeXferResponseStatus.FINISH,
++        reqs_ids=["d-1"],
++        reqs_statues=[MooncakeXferReqStatus.XFER_FAIL],
++        msg="Transfer revoked: the producer released its KV blocks.",
++    )
++
++    count, finished, success_block_ids = worker.process_pulling_result(
++        "producer", response, {"d-1": _StubPullReqMeta("d-1", [0])}
++    )
++
++    assert count == 1
++    assert finished == {"d-1"}
++    assert success_block_ids == []
++    assert worker.xfer_failed_recving_reqs_ids == {"d-1"}
++
++
++def test_tombstone_expires_after_retention_window():
++    worker = _producer()
++    revoked_at = time.perf_counter() + 900
++    worker._revoked_send_transfers["xfer-old"] = revoked_at
++    worker._revoked_send_transfers["xfer-recent"] = revoked_at + 900
++    with mock.patch.object(
++        worker_module.time,
++        "perf_counter",
++        side_effect=lambda: revoked_at + 1,
++    ):
++        assert asyncio.run(worker.fetch_finished_sending_reqs()) == set()
++        assert set(worker._revoked_send_transfers) == {"xfer-recent"}
++
++    # Once the tombstone is gone the id behaves like an unknown transfer
++    # again: a fresh send for it can be recorded without being ignored.
++    allocated = types.SimpleNamespace(
++        reqs_to_send={"p-new": ("xfer-old", [])}, reqs_not_processed=set()
++    )
++    asyncio.run(worker.record_send_reqs(allocated))
++    assert worker.reqs_need_send["xfer-old"].p_req_id == "p-new"
++    finished = types.SimpleNamespace(
++        reqs_to_send={"p-new": ("xfer-old", [1])}, reqs_not_processed=set()
++    )
++    asyncio.run(worker.record_send_reqs(finished))
++    assert worker.reqs_need_send["xfer-old"].local_block_ids == [1]
+-- 
+2.55.0.windows.4
+
