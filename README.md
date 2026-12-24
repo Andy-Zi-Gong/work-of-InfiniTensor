@@ -50,6 +50,20 @@ tests were not run on this VM (no GPU, Mooncake engine or model weights).
 - Patched PR branch: **7 passed**; baseline `main` subset: **2 failed, 1 passed**.
 - Logs and hashes: [`InfiniLM-683/xdu-evidence`](./InfiniLM-683/xdu-evidence/README.md).
 
+### XDU GPU validation (RTX 4090)
+
+The patched branch was built from source on XDU (InfiniRT + pinned InfiniOps +
+InfiniCCL + InfiniLM, job **150214**) and run on NVIDIA RTX 4090 nodes:
+
+- Job **150229** (`gpu06`): `torch.cuda.is_available() == True`, `import infinilm` OK,
+  `pytest test/runtime/test_mooncake_send_expiry.py` → **7 passed**,
+  `pytest test/runtime` → **97 passed, 36 subtests passed**.
+- Job **150236** (`gpu09`): `examples/test_infer.py --device nvidia` on a tiny
+  2-layer Llama → **exit 0**, weights loaded, `LLMEngine ... on device cuda`,
+  8 tokens generated in 232 ms.
+
+Full notes: [`InfiniLM-683/xdu-gpu-evidence`](./InfiniLM-683/xdu-gpu-evidence/README.md).
+
 ## Notes
 
 - Compiled caches, logs and local environment state are intentionally excluded.
