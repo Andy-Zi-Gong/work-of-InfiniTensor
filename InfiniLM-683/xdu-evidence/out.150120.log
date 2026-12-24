@@ -1,0 +1,49 @@
+=== host: cu03 date: 2026-12-25T02:02:36+08:00
+=== BASELINE (pre-PR worker) subset with bounded time
+BASELINE_SUBSET_EXIT=1
+                    lengths,
+                    xfer_reqs_ids,
+                    xfer_block_ids,
+                    kv_flag_addr,
+                )
+E               AttributeError: 'MooncakeConnectorWorker' object has no attribute 'sender_loop'
+
+work/base/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py:468: AttributeError
+------------------------------ Captured log call -------------------------------
+WARNING  infinilm.kv_connector.mooncake.mooncake_connector_worker:mooncake_connector_worker.py:789 Request p-1 timed out after 480 seconds without being sent. don't freeing its blocks on the producer side.
+=========================== short test summary info ============================
+FAILED work/base/test/runtime/test_mooncake_send_expiry.py::test_expired_send_is_revoked_when_reported_to_scheduler
+FAILED work/base/test/runtime/test_mooncake_send_expiry.py::test_late_pull_after_expiry_fails_without_touching_released_blocks
+2 failed, 1 passed, 4 deselected in 0.29s
+=== PATCHED full suite
+PATCHED2_EXIT=0
+.......                                                                  [100%]
+7 passed in 0.19s
+=== DONE 2026-12-25T02:02:37+08:00
+
+
+Sender: Unischeduler System <xdu26041213036@login01>
+Subject: Job 150120: </public/home/xdu26041213036/.jhjobs/1798135356.150120.1.shell> Done
+
+Job </public/home/xdu26041213036/.jhjobs/1798135356.150120.1.shell> was submitted from host <login01> by user <xdu26041213036>.
+Job was executed on host(s) <1*cu03>, in queue <cpu_x86>, as user <xdu26041213036>.
+</public/home/xdu26041213036> was used as the home directory.
+</public/home/xdu26041213036/jobs/infinilm_pr683> was used as the working directory.
+Started at 2026-12-25 02:02:36
+Results reported at 2026-12-25 02:02:37
+
+Your job looked like:
+
+------------------------------------------------------------
+# User input
+/public/home/xdu26041213036/.jhjobs/1798135356.150120.1.shell
+------------------------------------------------------------
+
+Successfully completed.
+
+Resource usage summary:
+
+		Max Memory:     2.9 MB
+		Max Processes:  1
+
+
