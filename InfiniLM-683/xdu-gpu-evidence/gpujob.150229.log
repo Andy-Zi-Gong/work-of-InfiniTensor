@@ -1,0 +1,42 @@
+=== host gpu06 2026-12-25T03:36:15+08:00
+NVIDIA GeForce RTX 4090, 24564 MiB
+torch 2.5.1 cuda True NVIDIA GeForce RTX 4090
+gpu_matmul_ok True
+=== import infinilm
+INFINILM_IMPORT_OK
+core ok
+=== PR 683 regression on GPU node
+.......                                                                  [100%]
+7 passed in 0.33s
+=== runtime suite on GPU node
+........................................... [ 44%]
+......................................................            [100%]
+97 passed, 36 subtests passed in 1.75s
+=== DONE 2026-12-25T03:36:23+08:00
+
+
+Sender: Unischeduler System <xdu26041213036@login01>
+Subject: Job 150229: </public/home/xdu26041213036/.jhjobs/1798140975.150229.1.shell> Done
+
+Job </public/home/xdu26041213036/.jhjobs/1798140975.150229.1.shell> was submitted from host <login01> by user <xdu26041213036>.
+Job was executed on host(s) <4*gpu06>, in queue <gpu_4090>, as user <xdu26041213036>.
+</public/home/xdu26041213036> was used as the home directory.
+</public/home/xdu26041213036/jobs/infinilm_pr683> was used as the working directory.
+Started at 2026-12-25 03:36:15
+Results reported at 2026-12-25 03:36:23
+
+Your job looked like:
+
+------------------------------------------------------------
+# User input
+/public/home/xdu26041213036/.jhjobs/1798140975.150229.1.shell
+------------------------------------------------------------
+
+Successfully completed.
+
+Resource usage summary:
+
+		Max Memory:     4.7 MB
+		Max Processes:  1
+
+
