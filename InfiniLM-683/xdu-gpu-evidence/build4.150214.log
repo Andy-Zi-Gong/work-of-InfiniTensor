@@ -1,0 +1,37 @@
+=== host cu03 2026-12-25T03:15:35+08:00
+=== 2. InfiniOps (pinned 6d7d28) 2026-12-25T03:15:38+08:00
+OPS_OK 2026-12-25T03:19:58+08:00
+=== InfiniLM 2026-12-25T03:19:58+08:00
+LM_BUILD_OK 2026-12-25T03:22:47+08:00
+  File "/public/home/xdu26041213036/jobs/infinilm_pr683/gpu_src/python/infinilm/_core/lib/__init__.py", line 4, in <module>
+    from _infinilm import _core as _infinicore
+ImportError: libcuda.so.1: cannot open shared object file: No such file or directory
+=== BUILD4_ALL_DONE 2026-12-25T03:22:47+08:00
+
+
+Sender: Unischeduler System <xdu26041213036@login01>
+Subject: Job 150214: </public/home/xdu26041213036/.jhjobs/1798139735.150214.1.shell> Done
+
+Job </public/home/xdu26041213036/.jhjobs/1798139735.150214.1.shell> was submitted from host <login01> by user <xdu26041213036>.
+Job was executed on host(s) <16*cu03>, in queue <cpu_x86>, as user <xdu26041213036>.
+</public/home/xdu26041213036> was used as the home directory.
+</public/home/xdu26041213036/jobs/infinilm_pr683> was used as the working directory.
+Started at 2026-12-25 03:15:35
+Results reported at 2026-12-25 03:22:47
+
+Your job looked like:
+
+------------------------------------------------------------
+# User input
+/public/home/xdu26041213036/.jhjobs/1798139735.150214.1.shell
+------------------------------------------------------------
+
+Successfully completed.
+
+Resource usage summary:
+
+		CPU time:       4666.36 sec.
+		Max Memory:     39 GB
+		Max Processes:  162
+
+
