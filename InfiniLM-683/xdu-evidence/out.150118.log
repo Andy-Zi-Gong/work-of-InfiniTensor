@@ -1,0 +1,57 @@
+=== host: cu03 date: 2026-12-25T01:59:43+08:00
+=== python: Python 3.12.2
+cdb8c91964f77a36344258c7226bf34bba36004fca9d298497c26ac2d01f0e4d  src.tar.gz
+2c5eec4b98dbbbb3ee0a7931f2b30e8fbdf752b54b5fb0b6877f9f9107eee2ec  base.tar.gz
+=== source sha256
+da01c9b5a365ae336a437e15132a397ca651f95f471010e4c1f2340ee1e4d448  work/src/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py
+3aff0e1f57b5328a9109a306d4ced0dffbdb122870fd47ea51b0dc1221a124cb  work/base/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py
+=== PATCHED: PR #683 tests
+PATCHED_EXIT=0
+.......                                                                  [100%]
+7 passed in 0.87s
+=== BASELINE: same test file against pre-PR worker
+BASELINE_EXIT=2
+                    xfer_block_ids,
+                    kv_flag_addr,
+                )
+E               AttributeError: 'MooncakeConnectorWorker' object has no attribute 'sender_loop'
+
+python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py:468: AttributeError
+------------------------------ Captured log call -------------------------------
+WARNING  infinilm.kv_connector.mooncake.mooncake_connector_worker:mooncake_connector_worker.py:789 Request p-1 timed out after 480 seconds without being sent. don't freeing its blocks on the producer side.
+=========================== short test summary info ============================
+FAILED test/runtime/test_mooncake_send_expiry.py::test_expired_send_is_revoked_when_reported_to_scheduler
+FAILED test/runtime/test_mooncake_send_expiry.py::test_late_pull_after_expiry_fails_without_touching_released_blocks
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! KeyboardInterrupt !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+/public/apps/linux-rocky9-x86_64/anaconda3/envs/pytorch-2.5.1/lib/python3.12/asyncio/runners.py:123: KeyboardInterrupt
+(to show a full traceback on KeyboardInterrupt use --full-trace)
+2 failed, 1 passed in 117.40s (0:01:57)
+=== DONE 2026-12-25T02:01:45+08:00
+
+
+Sender: Unischeduler System <xdu26041213036@login01>
+Subject: Job 150118: </public/home/xdu26041213036/.jhjobs/1798135183.150118.1.shell> Done
+
+Job </public/home/xdu26041213036/.jhjobs/1798135183.150118.1.shell> was submitted from host <login01> by user <xdu26041213036>.
+Job was executed on host(s) <2*cu03>, in queue <cpu_x86>, as user <xdu26041213036>.
+</public/home/xdu26041213036> was used as the home directory.
+</public/home/xdu26041213036/jobs/infinilm_pr683> was used as the working directory.
+Started at 2026-12-25 01:59:43
+Results reported at 2026-12-25 02:01:45
+
+Your job looked like:
+
+------------------------------------------------------------
+# User input
+/public/home/xdu26041213036/.jhjobs/1798135183.150118.1.shell
+------------------------------------------------------------
+
+Successfully completed.
+
+Resource usage summary:
+
+		CPU time:       2.24 sec.
+		Max Memory:     108 MB
+		Max Processes:  5
+
+
