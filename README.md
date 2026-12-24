@@ -1,1 +1,56 @@
-ßö×_u×]uã];ßmu×]6ßn÷×]5Ómtç]t×N|ã]5×]5×u×]x×Mtï}uÓ]6×Nu×MtçÎ5Ó]uÓ]y×]u×ö×Nu×uç]{×Mxç]4×^5Óuó]5×]7Ûßu×]uÓ]z×^5ÓŸ|×^õ×­tç]u×]5×ö÷Ív×}½×®u×MtÓ]µßnõ×]u×MtßİøÓ]8×^µ×­uÛ]yçÎ;ã½tß]9×^µÓuïß8ëßu×]t÷úç]t×M5Û^9÷Mtç{×]u×]5Ó~5ã­t×Mùßö÷^÷×]5Ómtç]t×N{ë¾øç9ë}ß8ëûß]t×MµÓuÓ]9ï®ûãxç®uã]t×Nû×]u×]uÓß}ï];×MwÛ¾|ë}µ×­uãŞõ×Muç]6×Mu×ö×O5ÓtÛ]5÷İv×ßuÓÍt×}µÓmtç]´çÍö÷½uÓ}µÓ]vÓ]v×Nu×t×]4ßmuÛ]x×]uÓMuïßuÓ]uã}µ×t×]t×M7Û]x×MuÓÍt×Şõ×t×]4ßmtç]z×^wÛ¾|ë]=ó]<×]}÷];×^wÛ]z×]wÛ]z×N5Ó]ö×^}÷]8×MuÓMuï]<×Mu×ö×_uÓtç]<×MwÛŞ÷Û]x×M}ï]4×mwÛŞ¼ß]5×]5ÓNº×O5×_}×Nûï]5×^½ïŞ·Û]y×^½ï]µ×MuÓMö×Nu×Mt÷­uã]5×]õ×Ÿy×]5Ó]t×]4÷uç]5×]5ÓOzãö×^u×]ö÷½ö×O=ï]z×MwÛ]v×^õÓÍtó}½÷]u×^õÓÍtÓ}½ó]{×NuÓÍtÓ}µ×u×]{×^=÷]5ßo{×M5ÓMuã]5×^u×t×]yßmtÛ]x×]uÓİö×^5Ó]tó]5÷½uç]5×M5Óß5ÓÍu×ßuÓ½uçµÓ]8ç}¼ç]v×^u×­uã]5÷½t÷}µÓuç]y×^õÓ^|ßn´×N5×­uë]v×^yóøï]7×Nu×­tã]{÷Î:÷İu×]=ã¾÷×]5Ómtç]t×N|ã]5×]5×u×]xã¾÷×]5Ómtç]t×N{ë¾øï]9×^u×uï]5×^xïùïúÛ]8ç}¼ç]v×^u×­uã]5÷½t÷}¼ÓÍ¹ó}ºÓ]8×^µ×­uÛ]yçÎ;ã½tß]9×^µÓuïß8ëßu×]t÷ûß]t×MµÓuÓ]9ót×]t×^u×]uãûß]t×MµÓuÓ]9ï®ûã½uÛ]{×O5ÓÎ;çzç^¶×N9ßo7×^½ï]z×^õ×ö÷İtã]5÷İtï]5×M7Û8ó9ãx÷8ç9ßŸ7Û¸Û]u×]µÓ]uÓ7Û]t×]u×­ö×OuÓ]uã]7×MuÓN6ãn}ßn=ßo}×]uÓİt÷]9×^¸ã}¹×}µÓmtç]<×Mu×8×Mößmt÷]5×^5Ó}t×Şıó]<×Mxë]8ç}ºï]u×]5×¯{×Nu×Muç}µ×­tã]5ßmuÛŞõ×¯}×N7Û=ë½õ×MtÛ]9×]5Óúï¾9çzç^:×]½ï]z÷İtãŞ¸×7ÛÍ<Û}½ó]u×M5Û]ö÷½uÓ]4ßo{ßn»óO9ãu×]t×O5Û]tßmö×^5Ó]uÛ]x×]uÓMuïßu×­tç]u×]8ï]x×MuÓ}uã]5×^u×tç]u×]7Û]z×Mu×uëµÓ]7ç~wç}¼ã]8×MwÛ]6×NuÛMt×N9ßoz×MµÓ]uëßuÓy×MµÓuÓ]9×^uÓt×]4÷uç]5×]5ÓMtç]t×Mıç]x×Mu×}uç8×Ş·Û]x×MuÓİu×]|×Mu×ö÷½uÓ}µÓ]vÓ]v×Nu×t×]4ßmt×]t×^µ×v×}µÓmuã]u×OuÓ}·ÛŞµ×t×]w×^}ç]t×MuÓ]tÓŞu×t×]t×M=ë}¸Û½ó]5×Mµ×]uã]5ãn6ßmuã]5×]µ×]uã]z×Nu×Mtß}½ë]v÷uã]5×]ıç]9×M=ë}½ï]yßoz×MµÓuÓ]9×^uÓt×]4÷uç]5×]5ÓMtç]t×Mıë7Û]y×]uÓ}·Û]z×N5Ó]ö×^}÷]8×MuÓMuï]<×Mu×ö÷ß{×]5×Mu×]zßmtÛ]x×MuÓ]ö÷Ító]u÷İtï]yßmuë]8÷½uë}½ï}µÓÏ{×^µÓ]ö×]µ×½tó]<ßo}÷½uÓ}µ×uë]9×O5ÓÍö÷½tÓ]4×^5Ó]uç]yã­tãöëö÷Íu×]{×]5ÓMt×]4ßmuë]u×O}ó]y×^µ×]uÓ]5ßn4÷¯6ëß:ïŞùëŞ¼÷Ÿ7ëŞüëÏyóıï¾ºó8ïŞüëßyó~½ë¾ıïÎ¼ó}öë]öç¾<ãÏzã]ö÷½uÓ]y×_uÓ]uã]yßmtóŞõ×­t×]7Û}µ×muï]<×O5×ö×_uÓuë]8ßozï½u×]u×]=÷ŞõÓ½t×Ï5Ómt×]xómt×]wó}uëŞõ×­uï]yã¯<ïN½óoyïN¹ï~ú÷®}ßmuë]8×MwÛ]x×M}÷]5×Nu×Ít×]xßo{×O5×t×ŞõÓMv×}µ×u×]{×^µÓ]uç]7Û}µ×­tãŞõ×­ö×Nu×Muë]ußo{ßmtó]u÷ß{×O8ç]v×^5Ó]tÛ]9×O5ÓÍö×M½ï]<×O=óŞı÷];ã­tãöï¯{×^µÓ]ö÷­uã]5×]õ×Ÿy×^µ×_y×^uÓ]uÓ]4÷­öã½ö÷­uã]5×]õ×Ÿy×]5×]uëŞu×muã]u÷İt×]y×^uÓ]tÓŞ·Û]=×Mu×¯{×M=ï]z÷½ö×Mµ×]uã}½ï}µ×t×]|×]uÓ½t×]4ßmuë]x÷½uÓ]y×MµÓ]uã}µÓuç]7Û}µÓtß]t×]u×t×]4ßmtç]t×^u×­t×ŞõÓMö×]uÓmö×^5Ó]uç]{×^5×t×ßu×­tç]t×M÷Û]z×N5Ó]ö×Mu×Muë]x×mxë]8ç}ºç]4×M5×ö÷­uë]5×^u×®;×^5×½uÓ]z×NuÓİt×õ×­t×]y×^½ç]=×]u×]uÓß}ï];×M}ç]y×Mu×MtÓŞuÓ]vÓ]v×Nu×v×µ×mv×Ş·ÛŞõ×MtÓ}µ×İtç]x×Mu×ö×Nu×­ö×Nu×Muë]ußmuë]8×MuÓ}·ÛŞµÓu×]y×^¸çßuÓt×ßuÓ½uçŞ·Û®ûß}µÓ­u×ß8ë]5Ó~wç~wÛÎµÓ]uã]9×MµÓŸ}÷½uë]9×]u×MöãO9÷Íuï]t×^µ×½öó®ûãöóMv×]z×N5×]uÓ}¹×¸÷8ã}µ×Mu×}»×Í<çuÓ]5Ûöë½tã]5÷İtï}µÛöómt×]y×^õÓÍuë}µÛt×n8çxç]¸ã9ãvã]5Ûö÷­uÛ]µ×^µÓu×]tç]öãt÷}µ×mv×]z×Mu×uë}µ×­t×]y×^¸ï]x×^õ×Muë]9×OuÓ^;×^µÓ]uç]z÷t÷]u×]u×O}÷½tï]5÷uç]5×]5ÓOy×MuÛMuÛ]9×^5Û^:×]µÛ]öãußŞ·Ûmº×o5ãÍö÷Ï{×^uÓ]tó]9×]5Ó]ö×n7Û7Û]6÷½tç]<×MuÓN8ßnwßmuÛŞõ×uç]5×M7Û]¸×Mvã}µ×Ÿ{×OuÓ^8ßmu÷]9×^µÓö×]½ï]z÷İtã}µÛöçö×]½ï]y×^uÓ]tÓ}µÛt×n7ÛŞµ×uï]6×M·ÛßuÓt×ßuÓ¿zßn7ßoz×^5×½tÛ]6ßmtÛ]u×^5Óß{×^·ÛxçßuÓt×ßuÓ¿zßmu×]tßo}×N=ï]t×MõÓ]tÓ}¼Ó]µ×^µÓu×]tßmtÛ]9×O5Ó]uç}µÛö×]½ï]y×^wÛ]¸×Mvã}º÷]´×Nu×uë]9×]5Ó}ö÷­uë]5×^u×®;×^5×½uÓ]z×NuÓİt×Ş·Û]y×^õÓuë]5ßmvã}µ×Mu×]zßmuã]{×]5×O{÷Ító]5ßmtã]5×^5Ó^|ßo}×]uÓİuÛ]9×O5Ó]tÓ}½ëŞuÓuÓ]6×Nu×Mtç]<×O}ë}µÓ]vÓ]z×Mu×Muç]9×]u×Mö÷¿|×^uÓ]uÓ]zßmvã]5ÓÎ5Ót×}µÓo{×NuÓÍtç]t×M÷Ûß=ï]y×MuÓÍtç]t×MwÛß}ï]y×Mu×ö×^uÓu×]}ßmuë]8×MwÛ]u×O5ÓMö÷İu×]4×MwÛ];×MuÓ]uÛ]9×]5Ó}ö×^µÓt×}µÓ]vÓ]v×Nu×t×]4ßmt×]t×^µ×v×}µÓuÓ]=ë]x×Mu×}uçŞu×Mt×]5×M=ç]y×Mu×MtÓŞ·Û5×İtç]z×N7ÛŞµÓÍu×ß}ï]<÷Ÿ|×O5×_}×Nıç]9×M5×µ÷^u÷zã]ö÷½uÓ]4ßo{ßmtóŞõ×­t×}µ×muï]<×O7Û]x×M}ïßuÓtç]t×MõÓŞ½çß5×½tç]<×M=ç]z×^=ï]t×^uÓmt×]x÷uÛŞõ×{×Ou×Ÿzßmu÷]9×^µÓö×^5Ó]tó]5÷½uç]5×M7Ûß5ÓÍu×ßuÓ½öï~¼×^xë}»ÛŞõ×tÓ]}÷½uã]5ã½t÷]u×M5Ó]tó}µÓuÓ]6×Mu×t×]t÷İt×]5×­t×]y×^µ×ö×_uÓ]uã]5ßmuÓ]u×^·Û]x×^õ×Mö×]u×Mö×^µÓtç]yßo:ï½öãMuÓ]ußnõóO9ãöï½u×]u×]=÷ŞõÓ½t×}µÓ]uÓ]7×Nu×Mt×}µ×]uã}µÓİu×]4×MuÓÍö×_uÓ]tç]7×N5×­uçxë]5Ó~wç}»ó]u×^µÓ]uç]5ÓwÛ®õ×]t÷]v×NuÓÍt×]4ßo}÷¿}×N5Ó]uç7Û]<×]uÓ}uç}½ï]t×M7Û]<×]}÷ŞõÓÍö×Mu×Muó]9×^5×]uÓ]=×Mu×Muë}µ×uëŞõ×­t×}½ï]x×MwÛ]9×]5×­t×]t×^µÓu×]t÷½tó]<×mwÛ]5×m=÷]<×^õÓMt×]4ã­tãöóuÛ]y×^µ×t×ŞõÓİö×O5ÓŸ}×Mu×Muç]5ßmtÛ]9×O5Ó]uç}µ×t×]=÷½tç]tßmu÷]9×^µÓö×M}ïßuÓö×]µ×u×]:×M}÷]zã­t
+# work of InfiniTensor
+
+InfiniTensor issue-driven contributions by [Andy Gong](https://github.com/Andy-Zi-Gong).
+
+## [InfiniLM-683](./InfiniLM-683)
+
+Mooncake KV transfer lifecycle fix: an expired producer send released its KV
+blocks to the scheduler while a ready `SendBlockMeta` stayed in
+`reqs_need_send`, so a late pull could build source addresses from released
+blocks.
+
+- Upstream issue: <https://github.com/InfiniTensor/InfiniLM/issues/599>
+- Upstream PR: <https://github.com/InfiniTensor/InfiniLM/pull/683>
+- Status checked 2026-12-25: **open, not merged**; 1 commit, 3 files,
+  mergeable.
+- Contains the patch (`InfiniLM-683.patch`), PR body and a CPU-only
+  reproduction/regression test.
+
+### The fix
+
+- `fetch_finished_sending_reqs()` removes an expired entry from
+  `reqs_need_send` **before** reporting `p_req_id` as `finished_sending`, so
+  the scheduler cannot free blocks that a late pull can still address.
+- A bounded tombstone (`REVOKED_SEND_TOMBSTONE_SECONDS = 900`) answers late
+  pulls with `MooncakeXferReqStatus.XFER_FAIL`; the receiver already routes
+  that into a local-prefill fallback.
+- Late `reqs_to_send` / `reqs_not_processed` metadata for a revoked transfer is
+  ignored instead of resurrecting the entry.
+- Adds `test/runtime/test_mooncake_send_expiry.py` and wires it into the
+  `host-checks` CI job.
+
+### Verification (Ubuntu VM, Python 3.10, no GPU)
+
+| Check | Result |
+|---|---|
+| `python3 -m pytest test/runtime/test_mooncake_send_expiry.py -q` â€” baseline | 2 failed, 5 passed |
+| same, with patch | 7 passed |
+| `ruff check` + `ruff format --check` on changed Python files | pass |
+| Existing `test/runtime` suite | not runnable here: compiled `_infinilm` extension absent |
+
+The failing baseline cases show the old code keeping the expired entry in
+`reqs_need_send` (with `local_block_ids=[3]`) and a late pull reaching
+`_build_transfer_params` with released block IDs. Hardware/model inference
+tests were not run on this VM (no GPU, Mooncake engine or model weights).
+
+### Independent re-run on XDU HPC
+
+- Xidian University HPC (`login01`, account `xdu26041213036`), queue `cpu_x86`,
+  job **150120** on compute node `cu03`, Python 3.12.2.
+- Patched PR branch: **7 passed**; baseline `main` subset: **2 failed, 1 passed**.
+- Logs and hashes: [`InfiniLM-683/xdu-evidence`](./InfiniLM-683/xdu-evidence/README.md).
+
+## Notes
+
+- Compiled caches, logs and local environment state are intentionally excluded.
+- Upstream license files remain with each project.
