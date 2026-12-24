@@ -1,0 +1,197 @@
+FF.                                                                      [100%]
+=================================== FAILURES ===================================
+___________ test_expired_send_is_revoked_when_reported_to_scheduler ____________
+
+    def test_expired_send_is_revoked_when_reported_to_scheduler():
+        worker = _producer()
+        worker.reqs_need_send["xfer-1"] = _send_meta(
+            "p-1", "xfer-1", [3], time.perf_counter() - 1
+        )
+    
+        assert asyncio.run(worker.fetch_finished_sending_reqs()) == {"p-1"}
+        # The scheduler will now free these blocks, so the send entry must be gone
+        # and later address construction must be refused.
+>       assert "xfer-1" not in worker.reqs_need_send
+E       AssertionError: assert 'xfer-1' not in {'xfer-1': SendBlockMeta(p_req_id='p-1', transfer_id='xfer-1', local_block_ids=[3], ready=<asyncio.locks.Event object at 0x1504fbe31670 [set]>, expire_time=20173942.640547704, need_send=0, sent=0, sending=0)}
+E        +  where {'xfer-1': SendBlockMeta(p_req_id='p-1', transfer_id='xfer-1', local_block_ids=[3], ready=<asyncio.locks.Event object at 0x1504fbe31670 [set]>, expire_time=20173942.640547704, need_send=0, sent=0, sending=0)} = <infinilm.kv_connector.mooncake.mooncake_connector_worker.MooncakeConnectorWorker object at 0x1504fc10ac90>.reqs_need_send
+
+work/base/test/runtime/test_mooncake_send_expiry.py:167: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  infinilm.kv_connector.mooncake.mooncake_connector_worker:mooncake_connector_worker.py:789 Request p-1 timed out after 480 seconds without being sent. don't freeing its blocks on the producer side.
+______ test_late_pull_after_expiry_fails_without_touching_released_blocks ______
+
+    def test_late_pull_after_expiry_fails_without_touching_released_blocks():
+        worker = _producer()
+        worker.engine = _ForbiddenEngine()
+        worker.reqs_need_send["xfer-1"] = _send_meta(
+            "p-1", "xfer-1", [3], time.perf_counter() - 1
+        )
+        assert asyncio.run(worker.fetch_finished_sending_reqs()) == {"p-1"}
+    
+        sock = _Sock()
+>       asyncio.run(
+            worker.send_kv_to_decode(
+                b"consumer", sock, _pull_meta({"d-1": ("xfer-1", [0])})
+            )
+        )
+
+work/base/test/runtime/test_mooncake_send_expiry.py:182: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/public/apps/linux-rocky9-x86_64/anaconda3/envs/pytorch-2.5.1/lib/python3.12/asyncio/runners.py:194: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/public/apps/linux-rocky9-x86_64/anaconda3/envs/pytorch-2.5.1/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/public/apps/linux-rocky9-x86_64/anaconda3/envs/pytorch-2.5.1/lib/python3.12/asyncio/base_events.py:685: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <infinilm.kv_connector.mooncake.mooncake_connector_worker.MooncakeConnectorWorker object at 0x1504fc10acf0>
+identity = b'consumer'
+sock = <test_mooncake_send_expiry._Sock object at 0x1504ec4cbe00>
+meta = MooncakeXferMetadata(remote_hostname='consumer-host', remote_port=12345, remote_tp_size=1, remote_tp_rank=0, req_blocks={'d-1': ('xfer-1', [0])}, kv_caches_base_addr=[5000, 6000], kv_flag_addr=[])
+
+    async def send_kv_to_decode(
+        self, identity: bytes, sock: zmq.asyncio.Socket, meta: MooncakeXferMetadata
+    ):
+        pending_reqs: dict[ReqId, SendBlockMeta] = {}
+        remote_tp_ranks = [0]
+        if self.tp_rank not in remote_tp_ranks:
+            # This D worker does not pair with the P worker.
+            raise RuntimeError(
+                f"MooncakeConnectorWorker: This P tp_rank {self.tp_rank} not match with remote D target ranks {remote_tp_ranks}"
+            )
+        for d_req_id, (transfer_id, _) in meta.req_blocks.items():
+            if transfer_id not in self.reqs_need_send:
+                # This req is not enqueued in P side yet, create it here.
+                self.reqs_need_send[transfer_id] = SendBlockMeta(
+                    p_req_id="",
+                    transfer_id=transfer_id,
+                    local_block_ids=[],
+                    ready=asyncio.Event(),
+                )
+            send_meta = self.reqs_need_send[transfer_id]
+            pending_reqs[d_req_id] = send_meta
+    
+        async def wait_and_ret(
+            d_req_id: ReqId, send_meta: SendBlockMeta
+        ) -> tuple[ReqId, SendBlockMeta]:
+            await send_meta.ready.wait()
+            return d_req_id, send_meta
+    
+        wait_tasks = [
+            asyncio.create_task(wait_and_ret(d_req_id, send_meta))
+            for d_req_id, send_meta in pending_reqs.items()
+        ]
+    
+        while wait_tasks:
+            ABORT_REQUEST_TIMEOUT = 480
+            done_tasks, pending_tasks = await asyncio.wait(
+                wait_tasks,
+                timeout=ABORT_REQUEST_TIMEOUT,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+    
+            if not done_tasks:
+                # the tasks of wait_tasks are all timeout
+                #  abort all pending requests.
+    
+                for task in pending_tasks:
+                    task.cancel()
+    
+                pending_tasks_reqs_ids = list(pending_reqs.keys())
+                # self.reqs_need_send_timeout.extend(pending_tasks_reqs_ids)
+                logger.warning(
+                    "Timeout waiting for P side ready: %s", list(pending_reqs)
+                )
+    
+                response = MooncakeXferResponse(
+                    status=MooncakeXferResponseStatus.FINISH,
+                    reqs_ids=pending_tasks_reqs_ids,
+                    reqs_statues=[MooncakeXferReqStatus.TIMEOUT]
+                    * len(pending_tasks_reqs_ids),
+                    msg="Timeout waiting for P side ready.",
+                )
+    
+                await sock.send_multipart((identity, self._encoder.encode(response)))
+                break
+    
+            wait_tasks = list(pending_tasks)
+            response_status = (
+                MooncakeXferResponseStatus.CONTINUE
+                if wait_tasks
+                else MooncakeXferResponseStatus.FINISH
+            )
+            ready_reqs: list[tuple[ReqId, SendBlockMeta]] = []
+            for task in done_tasks:
+                d_req_id, send_meta = task.result()
+                del pending_reqs[d_req_id]
+    
+                if send_meta.transfer_id in self.reqs_need_send:
+                    # Mark it sending to avoid expiration.
+                    send_meta.sending += 1
+                    if not send_meta.need_send:
+                        self.resolve_need_send(send_meta, remote_tp_ranks)
+                    ready_reqs.append((d_req_id, send_meta))
+                else:
+                    # Otherwise (expired, very unlikely), just forget it.
+                    logger.warning(
+                        "Request %s expired before sending on P side.", d_req_id
+                    )
+    
+                    raise RuntimeError(
+                        f"MooncakeConnectorWorker: Request {d_req_id} expired before sending on P side."
+                    )
+    
+            (
+                src_ptrs,
+                dst_ptrs,
+                lengths,
+                mismatch_reqs_ids,
+                xfer_reqs_ids,
+                xfer_block_ids,
+            ) = await self._build_transfer_params(ready_reqs, meta)
+    
+            if mismatch_reqs_ids:
+                response = MooncakeXferResponse(
+                    status=response_status,
+                    reqs_ids=mismatch_reqs_ids,
+                    reqs_statues=[MooncakeXferReqStatus.ADDR_MISMATCH]
+                    * len(mismatch_reqs_ids),
+                    msg="P num blocks less than D",
+                )
+                await sock.send_multipart((identity, self._encoder.encode(response)))
+    
+                raise RuntimeError(
+                    f"MooncakeConnectorWorker: Address mismatch for requests {mismatch_reqs_ids}"
+                )
+    
+            ret_value = 0
+            if len(xfer_reqs_ids) > 0 and src_ptrs:
+                remote_session = f"{meta.remote_hostname}:{meta.remote_port}"
+    
+                # wait until return value
+                kv_flag_addr = meta.kv_flag_addr
+>               ret_value = await self.sender_loop.run_in_executor(
+                                  ^^^^^^^^^^^^^^^^
+                    self._sender_executor,
+                    self._send_blocks,
+                    remote_session,
+                    src_ptrs,
+                    dst_ptrs,
+                    lengths,
+                    xfer_reqs_ids,
+                    xfer_block_ids,
+                    kv_flag_addr,
+                )
+E               AttributeError: 'MooncakeConnectorWorker' object has no attribute 'sender_loop'
+
+work/base/python/infinilm/kv_connector/mooncake/mooncake_connector_worker.py:468: AttributeError
+------------------------------ Captured log call -------------------------------
+WARNING  infinilm.kv_connector.mooncake.mooncake_connector_worker:mooncake_connector_worker.py:789 Request p-1 timed out after 480 seconds without being sent. don't freeing its blocks on the producer side.
+=========================== short test summary info ============================
+FAILED work/base/test/runtime/test_mooncake_send_expiry.py::test_expired_send_is_revoked_when_reported_to_scheduler
+FAILED work/base/test/runtime/test_mooncake_send_expiry.py::test_late_pull_after_expiry_fails_without_touching_released_blocks
+2 failed, 1 passed, 4 deselected in 0.29s
