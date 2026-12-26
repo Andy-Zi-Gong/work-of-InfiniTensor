@@ -1,22 +1,35 @@
-From fecd12dfaf704ea9b2ac342562ef5bd80ed11983 Mon Sep 17 00:00:00 2001
+From 34b8a80a73f14df03bdde37b0239546a6026b27c Mon Sep 17 00:00:00 2001
 From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 19:18:05 +0800
-Subject: [PATCH] fix: reject invalid GGUF metadata value types instead of
- reading UB
+Date: Sat, 26 Dec 2026 07:21:16 +0000
+Subject: [PATCH] fix: reject invalid GGUF metadata value types instead of reading UB
 
-GGufReader::read::<GGufMetaDataValueType>() constructed an enum value from unchecked bytes; a metadata type tag outside 0..=12 is immediate UB in Rust and can crash on the subsequent match.
-
-Derive TryFromPrimitive for GGufMetaDataValueType, add read_value_type() which validates the u32 tag, and use it in read_meta_kv(), read_arr_header() and read_integer()/read_unsigned(). Unknown tags now return GGufReadError::InvalidMetaDataValueType.
-
-Fixes #14.
+Combined changes for https://github.com/InfiniTensor/gguf/pull/15.
+Base: 98f180387df864b9492eb4d262ed8d88c19d57de
+Head: 34b8a80a73f14df03bdde37b0239546a6026b27c
 ---
- ggus/src/metadata/meta_kv.rs |  6 +++---
- ggus/src/metadata/mod.rs     |  2 +-
- ggus/src/read.rs             | 39 +++++++++++++++++++++++++++++++++++-
- 3 files changed, 42 insertions(+), 5 deletions(-)
-
+diff --git a/ggus/CHANGELOG.md b/ggus/CHANGELOG.md
+index 88895f1ba2fe6013074040db9631042f210a3154..83348b8f50842c2eb59350b85635cca7c06320c9 100644
+--- a/ggus/CHANGELOG.md
++++ b/ggus/CHANGELOG.md
+@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### Fixed
++
++- Validate metadata and array element type tags before decoding them.
++
++### Changed
++
++- **Breaking:** `GGufReadError` now includes `InvalidMetaDataValueType(u32)`.
++  Downstream exhaustive matches must add a branch for this variant. The payload
++  is the unrecognized type tag, not the byte offset.
++
+ ## [0.5.1] - 2025-06-05
+ 
+ ### Changed
 diff --git a/ggus/src/metadata/meta_kv.rs b/ggus/src/metadata/meta_kv.rs
-index 766889a..a8900c5 100644
+index 766889a334b58b15a8a296a531eff0aa3dec05a3..a8900c520fd3db4f710b4224f513d05678569746 100644
 --- a/ggus/src/metadata/meta_kv.rs
 +++ b/ggus/src/metadata/meta_kv.rs
 @@ -13,7 +13,7 @@ impl<'a> GGufReader<'a> {
@@ -47,7 +60,7 @@ index 766889a..a8900c5 100644
              Ty::Bool | Ty::U8 => reader.read::<u8>().unwrap().into(),
              Ty::U16 => reader.read::<u16>().unwrap().into(),
 diff --git a/ggus/src/metadata/mod.rs b/ggus/src/metadata/mod.rs
-index ccba745..a986357 100644
+index ccba7452e2ca85b3903dedc4eb3ca07317e304b8..a9863571d3a6bed2c888be098f023a0740868d5a 100644
 --- a/ggus/src/metadata/mod.rs
 +++ b/ggus/src/metadata/mod.rs
 @@ -14,7 +14,7 @@ pub const DEFAULT_ALIGNMENT: usize = 32;
@@ -60,10 +73,34 @@ index ccba745..a986357 100644
  pub enum GGufMetaDataValueType {
      /// 8 位无符号整数。
 diff --git a/ggus/src/read.rs b/ggus/src/read.rs
-index 450ffc0..305fa12 100644
+index 450ffc09fe6122a12d26e22da0ca0bd705e9787f..bb24aeca908d6f4a0d60710e92b4b891002caa56 100644
 --- a/ggus/src/read.rs
 +++ b/ggus/src/read.rs
-@@ -18,6 +18,8 @@ pub enum GGufReadError {
+@@ -10,6 +10,23 @@ use std::{
+ pub struct GGufReader<'a>(&'a [u8]);
+ 
+ /// [`GGufReadError`] 定义 GGUF 读取器可能遇到的错误。
++///
++/// 穷举匹配时，还需处理未知的元数据类型编号：
++///
++/// ```
++/// use ggus::GGufReadError;
++///
++/// fn describe(error: GGufReadError) -> String {
++///     match error {
++///         GGufReadError::Eos => "unexpected end of input".into(),
++///         GGufReadError::Utf8(err) => err.to_string(),
++///         GGufReadError::Bool(value) => format!("invalid boolean: {value}"),
++///         GGufReadError::InvalidMetaDataValueType(tag) => format!("unknown type: {tag}"),
++///     }
++/// }
++///
++/// assert_eq!(describe(GGufReadError::InvalidMetaDataValueType(32)), "unknown type: 32");
++/// ```
+ #[derive(Clone, PartialEq, Eq, Debug)]
+ pub enum GGufReadError {
+     /// 读取过程中遇到的错误。
+@@ -18,6 +35,8 @@ pub enum GGufReadError {
      Utf8(Utf8Error),
      /// 读取布尔值时遇到的错误，表示读取到的字节不是 0 或 1。
      Bool(u8),
@@ -72,7 +109,7 @@ index 450ffc0..305fa12 100644
  }
  
  impl<'a> GGufReader<'a> {
-@@ -54,6 +56,13 @@ impl<'a> GGufReader<'a> {
+@@ -54,6 +73,13 @@ impl<'a> GGufReader<'a> {
          Ok(unsafe { ptr.read_unaligned() })
      }
  
@@ -86,7 +123,7 @@ index 450ffc0..305fa12 100644
      /// 读取 bool 值。
      pub fn read_bool(&mut self) -> Result<bool, GGufReadError> {
          match self.read::<u8>()? {
-@@ -86,7 +95,7 @@ impl<'a> GGufReader<'a> {
+@@ -86,7 +112,7 @@ impl<'a> GGufReader<'a> {
  
      /// 读取一个数组头部，返回元数据类型和数组长度。
      pub fn read_arr_header(&mut self) -> Result<(GGufMetaDataValueType, usize), GGufReadError> {
@@ -95,7 +132,7 @@ index 450ffc0..305fa12 100644
      }
  }
  
-@@ -113,4 +122,32 @@ mod tests {
+@@ -113,4 +139,32 @@ mod tests {
          assert!(reader.read_bool().unwrap());
          assert!(matches!(reader.read_bool(), Err(GGufReadError::Bool(2))));
      }

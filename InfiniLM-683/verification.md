@@ -1,31 +1,14 @@
-# Earlier verification notes for InfiniLM #683
+# Verification history for InfiniLM #683
 
-### The fix
+## Updated CPU regression
 
-- `fetch_finished_sending_reqs()` removes an expired entry from
-  `reqs_need_send` **before** reporting `p_req_id` as `finished_sending`, so
-  the scheduler cannot free blocks that a late pull can still address.
-- A bounded tombstone (`REVOKED_SEND_TOMBSTONE_SECONDS = 900`) answers late
-  pulls with `MooncakeXferReqStatus.XFER_FAIL`; the receiver already routes
-  that into a local-prefill fallback.
-- Late `reqs_to_send` / `reqs_not_processed` metadata for a revoked transfer is
-  ignored instead of resurrecting the entry.
-- Adds `test/runtime/test_mooncake_send_expiry.py` and wires it into the
-  `host-checks` CI job.
+On `422b08cb`, the revised tests alone had 5 failures and 2 passes. With the worker fix, 7 passed. Running the same tests with three service test modules gave 219 passes. These CPU checks use a fake engine and do not exercise real Mooncake P/D. The upstream CI workflow remains unchanged.
 
-### Verification (Ubuntu VM, Python 3.10, no GPU)
+The old 2 failures / 5 passes figure was incorrect. The initial suite did not initialize the sender loop in one case and a mixed request could wait for the production timeout. The revised tests use a running loop, a recording engine and bounded waits. See the [current PR description](body.md) for the exact command.
 
-| Check | Result |
-|---|---|
-| `python3 -m pytest test/runtime/test_mooncake_send_expiry.py -q` — baseline | 2 failed, 5 passed |
-| same, with patch | 7 passed |
-| `ruff check` + `ruff format --check` on changed Python files | pass |
-| Existing `test/runtime` suite | not runnable here: compiled `_infinilm` extension absent |
+## Historical runs on `00522c4e`
 
-The failing baseline cases show the old code keeping the expired entry in
-`reqs_need_send` (with `local_block_ids=[3]`) and a late pull reaching
-`_build_transfer_params` with released block IDs. Hardware/model inference
-tests were not run on this VM (no GPU, Mooncake engine or model weights).
+The following original records are retained for the earlier revision. Their baseline subset is not a full run of the revised test file. No new XDU run was performed for this change.
 
 ### Independent re-run on XDU HPC
 

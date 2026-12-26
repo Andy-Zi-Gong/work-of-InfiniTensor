@@ -1,63 +1,102 @@
-From 23aef4fda83862ffa70b30c59fa8376c59138ede Mon Sep 17 00:00:00 2001
+From 8a68a1f2dfeaf8f13a30b9dc5954fcf2063d00ed Mon Sep 17 00:00:00 2001
 From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 02:45:51 +0800
-Subject: [PATCH] fix(tuning): record a hardware identity in the tuning cache
- header
+Date: Sat, 26 Dec 2026 07:25:56 +0000
+Subject: [PATCH] fix(tuning): record a hardware identity in the tuning cache header
 
-The tuning cache entries were keyed only by operator, device type and signature, so a cache produced on a different GPU model or driver was reused silently.
-
-Store an optional hardware identity (INFINI_OPS_HARDWARE_ID) in the cache file header and ignore the cache when it does not match the current value. Older cache files without the field and an unset identity keep the previous behaviour.
-
-Fixes #1075.
+Combined changes for https://github.com/InfiniTensor/InfiniOps/pull/1123.
+Base: b4ad71b955eeb586d03163fa25994ea635f62cb9
+Head: 8a68a1f2dfeaf8f13a30b9dc5954fcf2063d00ed
 ---
- src/tuning.cc | 23 ++++++++++++++++++++++-
- 1 file changed, 22 insertions(+), 1 deletion(-)
-
 diff --git a/src/tuning.cc b/src/tuning.cc
-index 4f24d4329..c67d26608 100644
+index 4f24d432977603a503246c17eb02746ecd413b15..dadea7f51a9099dc53ee1067ab258ebc59b1884c 100644
 --- a/src/tuning.cc
 +++ b/src/tuning.cc
-@@ -18,6 +18,14 @@ using Json = nlohmann::json;
- constexpr int kTuningCacheVersion = 1;
- constexpr char kDefaultTuningPath[] = "tuning.json";
+@@ -36,6 +36,12 @@ bool EnvFlag(const char* name) {
+          EqualsIgnoreCase(flag, "TRUE");
+ }
  
-+// Optional hardware identity (for example device model or driver version) used
-+// to reject a tuning cache produced on different hardware. Unset means
-+// "unknown" and preserves the previous behaviour and cache format.
++// The caller supplies this label; no device or driver is queried.
 +std::string HardwareIdentity() {
 +  const char* value = std::getenv("INFINI_OPS_HARDWARE_ID");
-+  return value && *value ? std::string{value} : std::string{};
++  return value ? value : "";
 +}
 +
- bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
-   return value.size() == expected.size() &&
-          std::equal(value.begin(), value.end(), expected.begin(),
-@@ -160,6 +168,17 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
+ int EnvInt(const char* name, int fallback) {
+   const char* value = std::getenv(name);
+   if (!value || !*value) return fallback;
+@@ -160,6 +166,18 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
      return;
    }
  
++  const auto current = HardwareIdentity();
 +  const Json* hardware = FindMember(root, "hardware");
-+  if (hardware && hardware->is_string() &&
-+      hardware->get_ref<const std::string&>() != HardwareIdentity()) {
-+    std::cerr << "[TuningManager] Warning: tuning cache was produced on "
-+              << "different hardware ("
-+              << hardware->get_ref<const std::string&>()
-+              << "), ignoring it" << std::endl;
-+    cache_.clear();
-+    return;
++  if (!current.empty() && hardware && hardware->is_string()) {
++    const auto& stored = hardware->get_ref<const std::string&>();
++    if (!stored.empty() && stored != current) {
++      std::cerr << "[TuningManager] Warning: ignoring tuning cache with a "
++                   "different hardware ID."
++                << std::endl;
++      return;
++    }
 +  }
 +
    for (const auto& entry : *entries) {
      const Json* operator_name = FindMember(entry, "operator");
      const Json* device_name = FindMember(entry, "device");
-@@ -228,7 +247,9 @@ void TuningManager::FlushToDiskLocked() const {
-          {"best_implementation", best_implementation}});
+@@ -229,6 +247,8 @@ void TuningManager::FlushToDiskLocked() const {
    }
  
--  Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
-+  Json root{{"version", kTuningCacheVersion},
-+            {"hardware", HardwareIdentity()},
-+            {"entries", std::move(entries)}};
+   Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
++  const auto hardware = HardwareIdentity();
++  if (!hardware.empty()) root["hardware"] = hardware;
    out << root.dump(2) << '\n';
  }
  
+diff --git a/tests/test_cpp_api.py b/tests/test_cpp_api.py
+index 3bfb49d2781c3cc3e57b62f8d1e2cd17e19f60d0..711e8c2f74013924507b3524c417459c0b86ad09 100644
+--- a/tests/test_cpp_api.py
++++ b/tests/test_cpp_api.py
+@@ -259,6 +259,43 @@ def test_tuning_disabled_by_default(tmp_path):
+         assert not cache_path.exists()
+ 
+ 
++def test_tuning_cache_hardware_id(tmp_path):
++    binary = _compile_cpp(tmp_path, "tuning_hardware", _TUNING_CACHE_SOURCE)
++    path = tmp_path / "tuning.json"
++    environment = os.environ.copy()
++    environment.pop("INFINI_OPS_HARDWARE_ID", None)
++    environment.update(
++        INFINI_OPS_ENABLE_AUTO_TUNING="1",
++        INFINI_OPS_TUNING_PATH=str(path),
++        INFINI_OPS_TUNING_WARMUP="2",
++        INFINI_OPS_TUNING_REPEAT="3",
++    )
++
++    def run(mode, hardware_id=None):
++        env = environment.copy()
++        if hardware_id is not None:
++            env["INFINI_OPS_HARDWARE_ID"] = hardware_id
++
++        _run([str(binary), mode, str(path)], env=env)
++
++    run("initialize", "gpu-a")
++    assert json.loads(path.read_text())["hardware"] == "gpu-a"
++    run("lookup", "gpu-a")
++    run("miss", "gpu-b")
++    run("lookup")
++    run("lookup", "")
++
++    for unknown in (None, ""):
++        run("initialize", unknown)
++        assert "hardware" not in json.loads(path.read_text())
++        run("lookup", "gpu-a")
++
++    cache = json.loads(path.read_text())
++    cache["hardware"] = ""
++    path.write_text(json.dumps(cache))
++    run("lookup", "gpu-a")
++
++
+ def _compile_cpp(tmp_path, name, source_text):
+     install_prefixes = _install_prefixes()
+     include_dirs = [prefix / "include" for prefix in install_prefixes]

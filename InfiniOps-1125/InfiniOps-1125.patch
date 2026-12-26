@@ -1,32 +1,40 @@
-From 23857c3496c6cf842c6de88e2282e83d5862745e Mon Sep 17 00:00:00 2001
+From dc2a353b282c4f510f1f3c1dc1d4c64fd71ae0de Mon Sep 17 00:00:00 2001
 From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 10:41:45 +0800
-Subject: [PATCH] fix(tuning): distinguish tensor strides in cached
- implementation choices
+Date: Sat, 26 Dec 2026 07:26:07 +0000
+Subject: [PATCH] fix(tuning): distinguish tensor strides in cached implementation choices
 
+Combined changes for https://github.com/InfiniTensor/InfiniOps/pull/1125.
+Base: b4ad71b955eeb586d03163fa25994ea635f62cb9
+Head: dc2a353b282c4f510f1f3c1dc1d4c64fd71ae0de
 ---
- src/tuning.cc         | 15 +++++++++++++--
- src/tuning.h          | 16 ++++++++++------
- tests/test_cpp_api.py | 27 +++++++++++++++++++++++++++
- 3 files changed, 50 insertions(+), 8 deletions(-)
-
 diff --git a/src/tuning.cc b/src/tuning.cc
-index 4f24d4329..547ac8c95 100644
+index 4f24d432977603a503246c17eb02746ecd413b15..4670de5b041d428eb2774cb7f65287396b7dfaa9 100644
 --- a/src/tuning.cc
 +++ b/src/tuning.cc
-@@ -68,8 +68,9 @@ std::optional<Device::Type> DeviceTypeFromString(std::string_view name,
+@@ -15,7 +15,8 @@ namespace {
+ 
+ using Json = nlohmann::json;
+ 
+-constexpr int kTuningCacheVersion = 1;
++// Version 1 readers ignore strides and would merge distinct layouts.
++constexpr int kTuningCacheVersion = 2;
+ constexpr char kDefaultTuningPath[] = "tuning.json";
+ 
+ bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
+@@ -68,8 +69,10 @@ std::optional<Device::Type> DeviceTypeFromString(std::string_view name,
  Json SignatureToJson(const TuningSignature& signature) {
    Json tensors = Json::array();
    for (const auto& tensor : signature.tensors) {
 -    tensors.push_back(
 -        {{"shape", tensor.shape}, {"dtype", static_cast<int>(tensor.dtype)}});
-+    Json entry{{"shape", tensor.shape}, {"dtype", static_cast<int>(tensor.dtype)}};
++    Json entry{{"shape", tensor.shape},
++               {"dtype", static_cast<int>(tensor.dtype)}};
 +    if (!tensor.strides.empty()) entry["strides"] = tensor.strides;
 +    tensors.push_back(std::move(entry));
    }
  
    return {{"tensors", std::move(tensors)}, {"scalars", signature.scalars}};
-@@ -97,6 +98,16 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
+@@ -97,6 +100,16 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
        tensor_signature.shape.push_back(dimension.get<int64_t>());
      }
      tensor_signature.dtype = static_cast<DataType>(dtype->get<int64_t>());
@@ -43,8 +51,23 @@ index 4f24d4329..547ac8c95 100644
      parsed.tensors.push_back(std::move(tensor_signature));
    }
  
+@@ -153,10 +166,10 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
+     return;
+   }
+ 
+-  if (version->get<int>() != kTuningCacheVersion) {
+-    std::cerr << "[TuningManager] Warning: tuning.json version "
+-              << version->get<int>() << " not supported (expected "
+-              << kTuningCacheVersion << ")" << std::endl;
++  if (*version != 1 && *version != kTuningCacheVersion) {
++    std::cerr << "[TuningManager] Warning: tuning.json version " << *version
++              << " not supported (expected 1 or " << kTuningCacheVersion << ")"
++              << std::endl;
+     return;
+   }
+ 
 diff --git a/src/tuning.h b/src/tuning.h
-index 27f451eba..26b975455 100644
+index 27f451eba20e6e6cd983ea12edbae838f02ff836..9a5954027cd9d6f37a4e058e5d0828152204f4ee 100644
 --- a/src/tuning.h
 +++ b/src/tuning.h
 @@ -31,9 +31,11 @@ struct TuningSignature {
@@ -70,7 +93,7 @@ index 27f451eba..26b975455 100644
      }
      for (auto s : scalars) {
        detail::CombineTuningHash(hash, s);
-@@ -67,11 +72,10 @@ struct TuningSignature {
+@@ -67,11 +72,11 @@ struct TuningSignature {
  
   private:
    void Absorb(const Tensor& t) {
@@ -81,19 +104,34 @@ index 27f451eba..26b975455 100644
 -    tensors.push_back({shape_vec, t.dtype()});
 +    const auto shape = t.shape();
 +    const auto strides = t.strides();
-+    tensors.push_back({{shape.begin(), shape.end()}, t.dtype(),
++    tensors.push_back({{shape.begin(), shape.end()},
++                       t.dtype(),
 +                       {strides.begin(), strides.end()}});
    }
  
    void Absorb(const std::optional<Tensor>& t) {
 diff --git a/tests/test_cpp_api.py b/tests/test_cpp_api.py
-index 3bfb49d27..df8cbf9bd 100644
+index 3bfb49d2781c3cc3e57b62f8d1e2cd17e19f60d0..159697839208aaadd4b53d314deb6c132aeb8ec8 100644
 --- a/tests/test_cpp_api.py
 +++ b/tests/test_cpp_api.py
-@@ -239,10 +239,21 @@ def test_tuning_cache_round_trip(tmp_path):
+@@ -232,17 +232,40 @@ def test_tuning_cache_round_trip(tmp_path):
+     _run([str(binary), "initialize", str(cache_path)], env=environment)
+ 
+     cache = json.loads(cache_path.read_text())
+-    assert cache["version"] == 1
++    assert cache["version"] == 2
+     entry = cache["entries"][0]
+     assert entry["operator"] == "Add"
+     assert entry["best_implementation"] == 7
  
      _run([str(binary), "lookup", str(cache_path)])
  
++    # Version 1 stores no layout. Only a signature without strides can match.
++    cache_path.write_text(json.dumps({**cache, "version": 1}))
++    _run([str(binary), "lookup", str(cache_path)])
++    cache_path.write_text(json.dumps({**cache, "version": 3}))
++    _run([str(binary), "miss", str(cache_path)])
++
 +    tensor = entry["signature"]["tensors"][0]
 +    for invalid_strides in ([3], [3, 1.5]):
 +        tensor["strides"] = invalid_strides
@@ -106,13 +144,19 @@ index 3bfb49d27..df8cbf9bd 100644
  
 +def test_tuning_cache_distinguishes_tensor_strides(tmp_path):
 +    binary = _compile_cpp(tmp_path, "tuning_layouts", _TUNING_CACHE_SOURCE)
-+    _run([str(binary), "layouts", str(tmp_path / "tuning.json")])
++    path = tmp_path / "tuning.json"
++    _run([str(binary), "layouts", str(path)])
++    cache = json.loads(path.read_text())
++    assert cache["version"] == 2
++    assert sorted(
++        entry["signature"]["tensors"][0]["strides"] for entry in cache["entries"]
++    ) == [[1, 2], [3, 1]]
 +
 +
  def test_tuning_disabled_by_default(tmp_path):
      binary = _compile_cpp(tmp_path, "tuning_disabled", _TUNING_CACHE_SOURCE)
  
-@@ -597,6 +608,22 @@ def _run(command, **kwargs):
+@@ -597,10 +620,29 @@ _TUNING_CACHE_SOURCE = textwrap.dedent(
        }
  
        manager.LoadTuningCache(argv[2]);
@@ -135,3 +179,11 @@ index 3bfb49d27..df8cbf9bd 100644
        auto implementation = manager.Lookup(
            "Add", infini::ops::Device::Type::kCpu, signature);
        if (mode == "lookup") {
+-        return implementation == std::optional<std::size_t>{7} ? 0 : 1;
++        if (implementation != 7) return 1;
++        signature.tensors[0].strides = {3, 1};
++        return manager.Lookup("Add", infini::ops::Device::Type::kCpu,
++                              signature).has_value() ? 1 : 0;
+       }
+       if (mode == "miss") {
+         return implementation.has_value() ? 1 : 0;

@@ -1,19 +1,17 @@
-From 439addf959cddd861cd3f4f3e795675d18c3d9ad Mon Sep 17 00:00:00 2001
+From 6798c932b3983a9cdb1b490b5229ad85c941590d Mon Sep 17 00:00:00 2001
 From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 10:41:04 +0800
-Subject: [PATCH] fix(ppl): respect actual completion length when prompt usage
- is missing
+Date: Sat, 26 Dec 2026 07:25:48 +0000
+Subject: [PATCH] fix(ppl): respect actual completion length when prompt usage is missing
 
+Combined changes for https://github.com/InfiniTensor/InfiniLM/pull/695.
+Base: 422b08cb67c3918372e9c3d4696e56f59d73a2d5
+Head: 6798c932b3983a9cdb1b490b5229ad85c941590d
 ---
- scripts/test_ppl_service.py      |  9 +++++++--
- test/scripts/test_ppl_service.py | 20 ++++++++++++++++++++
- 2 files changed, 27 insertions(+), 2 deletions(-)
-
 diff --git a/scripts/test_ppl_service.py b/scripts/test_ppl_service.py
-index 551e7f4cb..d0c821a86 100644
+index 551e7f4cbb8786c6f1896fb864040d05fe34d1d1..fd9be60e5b6a9c0eb9051ebbf713921adf53bdf3 100644
 --- a/scripts/test_ppl_service.py
 +++ b/scripts/test_ppl_service.py
-@@ -56,10 +56,15 @@ def _request_nll(
+@@ -56,10 +56,20 @@ def _request_nll(
              "service did not return token_logprobs; enable echo and logprobs on /v1/completions"
          )
  
@@ -22,20 +20,39 @@ index 551e7f4cb..d0c821a86 100644
      prompt_tokens = usage.get("prompt_tokens")
      if prompt_tokens is None:
 -        prompt_tokens = len(logprobs) - max_tokens
-+        # max_tokens is only a limit: generation may stop early or be skipped.
++        # `max_tokens` is an upper bound, not the actual completion length.
 +        completion_tokens = usage.get("completion_tokens")
 +        if completion_tokens is None:
-+            # Preserve the old estimate only when neither count is available.
-+            completion_tokens = max_tokens
++            if max_tokens != 0:
++                raise RuntimeError(
++                    "Cannot separate prompt and completion logprobs without "
++                    "`usage.prompt_tokens` or `usage.completion_tokens`. "
++                    "Use `--max-tokens 0` if the service supports prompt-only scoring."
++                )
++            completion_tokens = 0
 +        prompt_tokens = len(logprobs) - completion_tokens
  
      if prompt_tokens < 2 or len(logprobs) < prompt_tokens:
          raise RuntimeError(
+@@ -129,7 +139,12 @@ def parse_args():
+     parser.add_argument("--split", default="test")
+     parser.add_argument("--limit", type=int, default=0, help="0 evaluates all windows")
+     parser.add_argument("--text-file", default=None)
+-    parser.add_argument("--max-tokens", type=int, default=1)
++    parser.add_argument(
++        "--max-tokens",
++        type=int,
++        default=1,
++        help="Use 0 for prompt-only scoring if the service omits token counts.",
++    )
+     parser.add_argument("--temperature", type=float, default=1.0)
+     parser.add_argument("--timeout", type=float, default=120.0)
+     return parser.parse_args()
 diff --git a/test/scripts/test_ppl_service.py b/test/scripts/test_ppl_service.py
-index 5bd0b6c65..8fc011cdd 100644
+index 5bd0b6c6584e335a7e5b22e4861913fbe90e0d5c..b4c621f4974691b40f61f27f644a8ec5cc853464 100644
 --- a/test/scripts/test_ppl_service.py
 +++ b/test/scripts/test_ppl_service.py
-@@ -78,6 +78,26 @@ def test_request_nll_uses_completions_and_prompt_logprobs(self):
+@@ -78,6 +78,44 @@ class TestPPLService(unittest.TestCase):
              timeout=1,
          )
  
@@ -43,8 +60,8 @@ index 5bd0b6c65..8fc011cdd 100644
 +        for usage, generated, max_tokens in [
 +            ({"completion_tokens": 1}, [-99.0], 3),
 +            ({"completion_tokens": 0}, [], 1),
-+            (None, [-99.0], 1),
-+            ({}, [-99.0], 1),
++            (None, [], 0),
++            ({}, [], 0),
 +        ]:
 +            with self.subTest(usage=usage, max_tokens=max_tokens):
 +                choice = {
@@ -58,6 +75,24 @@ index 5bd0b6c65..8fc011cdd 100644
 +                    session, "http://service", {}, "model", "prompt", max_tokens, 1.0, 1
 +                )
 +                self.assertEqual((nll, count), (0.75, 2))
++
++    def test_request_nll_rejects_ambiguous_prompt_length(self):
++        choice = {"logprobs": {"token_logprobs": [None, -0.25, -0.5]}}
++        for fields in [
++            {},
++            {"usage": None},
++            {"usage": {}},
++            {"usage": {"total_tokens": 3}},
++        ]:
++            with self.subTest(fields=fields):
++                session = Mock()
++                session.post.return_value = FakeResponse(
++                    {"choices": [choice], **fields}
++                )
++                with self.assertRaisesRegex(RuntimeError, "--max-tokens 0"):
++                    module._request_nll(
++                        session, "http://service", {}, "model", "prompt", 1, 1.0, 1
++                    )
 +
      def test_request_nll_rejects_missing_logprobs(self):
          session = Mock()

@@ -1,29 +1,41 @@
 ## Summary
 
-- Add an optional hardware identity to the tuning cache file header (`"hardware"`), read from `INFINI_OPS_HARDWARE_ID`.
-- On load, a cache whose recorded hardware identity differs from the current `INFINI_OPS_HARDWARE_ID` is ignored (re-tuning starts from an empty cache).
-- Backward compatible: cache files without the field, and runs where the variable is unset, behave as before.
+Add an optional, caller-supplied `INFINI_OPS_HARDWARE_ID` to the tuning cache header. For example, a deployment can set `INFINI_OPS_HARDWARE_ID="RTX4090|driver-560.94"` before starting the process.
+
+- Ignore the entire cache on load only when the stored and current IDs are both non-empty and differ. Matching IDs reuse the cache.
+- A missing or empty ID on either side means unknown, not a mismatch. Legacy caches remain readable. An unset or empty environment variable writes no `hardware` field.
 
 ## Motivation
 
-Closes #1075.
+Closes #1075. The device type alone does not distinguish GPU models or driver versions. This implements an opt-in file-header check, not automatic hardware detection.
 
-`CacheKey` is `operator_name + Device::Type + TuningSignature` and contains no hardware information, so a `tuning.json` written on one GPU model/driver is silently reused on another card of the same `Device::Type` and may pin a suboptimal implementation. Writing the hardware identity into the cache header and invalidating on mismatch is the header-based option suggested in the issue.
+## Type of Change
 
-## Usage
+- [x] `fix` — bug fix
 
-```sh
-export INFINI_OPS_HARDWARE_ID="RTX4090|driver-560.94"
+## Platforms Affected
+
+All backends use the shared host-side tuning manager. No kernel or binding changes.
+
+## Smoke Test Result
+
+Ubuntu CPU-only build and install (`WITH_CPU=ON`, `INFINI_OPS_SMOKE_BUILD=ON`, `GENERATE_PYTHON_BINDINGS=OFF`).
+
+```text
+python3 -m pytest --noconftest -q tests/test_cpp_api.py -k 'tuning or cpp_operator_call_instantiation_smoke'
+4 passed, 10 deselected
 ```
 
-The value is free-form; it is stored in the file header and compared verbatim.
+## Test Results on Supported Platforms
 
-## Verification
+`test_tuning_cache_hardware_id` uses separate C++ processes to check matching and mismatched labels, missing and empty IDs on either side, and the serialized header. It failed against `b4ad71b9` on header serialization and against `23aef4fd` when the reader had no label. Both cases now pass.
 
-- Ubuntu VM, CPU-only CMake build (`WITH_CPU=ON`, `INFINI_OPS_SMOKE_BUILD=ON`): `cmake --build build/ops --target infiniops -j 8` → `[100%] Built target infiniops` (tuning.cc recompiled and linked).
-- No runtime C++ unit test was added in this environment.
+clang-format 21.1.8 and Ruff 0.15.22 passed on the changed files. Tests use synthetic IDs, not hardware probes. No accelerator builds or full Python smoke suite were run on this CPU-only Linux VM.
+
+## Benchmark / Performance Impact
+
+N/A. A known mismatch requires tuning again; no speedup is claimed.
 
 ## Notes for Reviewers
 
-- This is the header-based part of the suggestion. Automatic detection of device model/driver (e.g. `cudaGetDeviceProperties`) would need a new InfiniRT device-query API; the env var lets callers and CI identify hardware now.
-- The header check only applies when both the stored value and the current `INFINI_OPS_HARDWARE_ID` are present and differ.
+The label applies to the whole file. Set it consistently on every writer and reader; a writer without a label will omit the field on its next flush. To keep multiple hardware configurations side by side, use separate `INFINI_OPS_TUNING_PATH` values.

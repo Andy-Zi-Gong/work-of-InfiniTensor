@@ -1,18 +1,14 @@
-From 8270866023ea85cd800310e3aa413e6b82b6cb2d Mon Sep 17 00:00:00 2001
+From 08f2d9e6ba09dab4cfcfc481989240c2b4879eb1 Mon Sep 17 00:00:00 2001
 From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 02:04:58 +0800
-Subject: [PATCH] fix(tuning): store the default tuning cache under the user
- cache directory
+Date: Sat, 26 Dec 2026 07:25:59 +0000
+Subject: [PATCH] fix(tuning): store the default tuning cache under the user cache directory
 
-The default tuning.json path was relative to the process working directory, so shared CWDs (containers, CI, shared filesystems) overwrote each other's tuning cache. Default to $XDG_CACHE_HOME/infini_ops/tuning.json (or $HOME/.cache/infini_ops/tuning.json, %LOCALAPPDATA%\\infini_ops\\tuning.json on Windows) and create the parent directory before flushing. INFINI_OPS_TUNING_PATH still overrides the default.
-
-Fixes #1076.
+Combined changes for https://github.com/InfiniTensor/InfiniOps/pull/1122.
+Base: b4ad71b955eeb586d03163fa25994ea635f62cb9
+Head: 08f2d9e6ba09dab4cfcfc481989240c2b4879eb1
 ---
- src/tuning.cc | 22 ++++++++++++++++++++--
- 1 file changed, 20 insertions(+), 2 deletions(-)
-
 diff --git a/src/tuning.cc b/src/tuning.cc
-index 4f24d4329..ac9a99d57 100644
+index 4f24d432977603a503246c17eb02746ecd413b15..91a1337b64d9588b460306665847c0402fb9b5ba 100644
 --- a/src/tuning.cc
 +++ b/src/tuning.cc
 @@ -3,6 +3,7 @@
@@ -23,28 +19,31 @@ index 4f24d4329..ac9a99d57 100644
  #include <fstream>
  #include <iostream>
  #include <nlohmann/json.hpp>
-@@ -16,7 +17,19 @@ namespace {
- using Json = nlohmann::json;
+@@ -109,6 +110,23 @@ std::optional<TuningSignature> SignatureFromJson(const Json& value) {
+   return parsed;
+ }
  
- constexpr int kTuningCacheVersion = 1;
--constexpr char kDefaultTuningPath[] = "tuning.json";
-+
 +std::string DefaultTuningPath() {
++  std::filesystem::path base;
 +#if defined(_WIN32)
-+  const char* base = std::getenv("LOCALAPPDATA");
-+  if (base && *base) return std::string{base} + "\\infini_ops\\tuning.json";
++  if (const char* local = std::getenv("LOCALAPPDATA")) base = local;
 +#else
-+  const char* xdg = std::getenv("XDG_CACHE_HOME");
-+  if (xdg && *xdg) return std::string{xdg} + "/infini_ops/tuning.json";
-+  const char* home = std::getenv("HOME");
-+  if (home && *home) return std::string{home} + "/.cache/infini_ops/tuning.json";
++  // The XDG Base Directory Specification requires an absolute cache path.
++  if (const char* xdg = std::getenv("XDG_CACHE_HOME")) base = xdg;
++  if (!base.is_absolute()) {
++    const char* home = std::getenv("HOME");
++    if (!home || !*home) return kDefaultTuningPath;
++    base = std::filesystem::path(home) / ".cache";
++  }
 +#endif
-+  return "tuning.json";
++  if (base.empty()) return kDefaultTuningPath;
++  return (base / "infini_ops" / kDefaultTuningPath).string();
 +}
++
+ }  // namespace
  
- bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
-   return value.size() == expected.size() &&
-@@ -129,7 +142,7 @@ void TuningManager::InitializeFromEnvironment() {
+ TuningManager& TuningManager::Instance() {
+@@ -129,7 +147,7 @@ void TuningManager::InitializeFromEnvironment() {
    repeat_count_ = EnvInt("INFINI_OPS_TUNING_REPEAT", kDefaultRepeatCount);
  
    const char* path = std::getenv("INFINI_OPS_TUNING_PATH");
@@ -53,7 +52,7 @@ index 4f24d4329..ac9a99d57 100644
  }
  
  void TuningManager::LoadTuningCache(const std::string& json_path) {
-@@ -212,6 +225,11 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
+@@ -212,6 +230,11 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
  }
  
  void TuningManager::FlushToDiskLocked() const {
@@ -65,3 +64,46 @@ index 4f24d4329..ac9a99d57 100644
    std::ofstream out(json_path_, std::ios::trunc);
    if (!out.is_open()) {
      std::cerr << "[TuningManager] Warning: cannot write tuning cache to "
+diff --git a/tests/test_cpp_api.py b/tests/test_cpp_api.py
+index 3bfb49d2781c3cc3e57b62f8d1e2cd17e19f60d0..f1b4b2f0e58235854af0acf1142632d7e44511dd 100644
+--- a/tests/test_cpp_api.py
++++ b/tests/test_cpp_api.py
+@@ -216,6 +216,38 @@ _RMS_NORM_VALIDATION_SOURCE = textwrap.dedent(
+ ).lstrip()
+ 
+ 
++@pytest.mark.skipif(os.name != "posix", reason="Uses the XDG cache directory rules.")
++def test_tuning_cache_paths(tmp_path):
++    binary = _compile_cpp(tmp_path, "tuning_paths", _TUNING_CACHE_SOURCE)
++    environment = os.environ.copy()
++    for key in ("INFINI_OPS_TUNING_PATH", "XDG_CACHE_HOME", "HOME"):
++        environment.pop(key, None)
++
++    environment.update(
++        INFINI_OPS_ENABLE_AUTO_TUNING="1",
++        INFINI_OPS_TUNING_WARMUP="2",
++        INFINI_OPS_TUNING_REPEAT="3",
++    )
++
++    def check(expected, **settings):
++        path = tmp_path / expected
++        _run(
++            [str(binary), "initialize", str(path)],
++            cwd=tmp_path,
++            env={**environment, **settings},
++        )
++        _run([str(binary), "lookup", str(path)], env=environment)
++
++    home = str(tmp_path / "home")
++    xdg = str(tmp_path / "cache")
++    check("cache/infini_ops/tuning.json", XDG_CACHE_HOME=xdg, HOME=home)
++    check("home/.cache/infini_ops/tuning.json", XDG_CACHE_HOME="relative", HOME=home)
++    check("custom/tuning.json", INFINI_OPS_TUNING_PATH="custom/tuning.json", HOME=home)
++    assert not (tmp_path / "relative").exists()
++    assert not (tmp_path / "tuning.json").exists()
++    check("tuning.json")
++
++
+ def test_tuning_cache_round_trip(tmp_path):
+     binary = _compile_cpp(tmp_path, "tuning_cache", _TUNING_CACHE_SOURCE)
+     cache_path = tmp_path / "tuning.json"

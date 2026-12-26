@@ -25,6 +25,6 @@ Each folder contains the PR description, an applicable patch, verification notes
 
 - Use one `<repository>-<PR number>` folder per pull request. Update that folder when the branch changes.
 - `README.md` records the commit, changed files, checks and limitations. `body.md` captures the upstream description. The patch uses the author’s GitHub no-reply address.
-- Apply patches independently against the indicated parents. Upstream projects retain their own licenses.
+- Apply patches independently against the indicated upstream bases. A combined patch contains the entire PR diff, including follow-up commits. Upstream projects retain their own licenses.
 
 Earlier snapshots: [December 25](new-contributions-20261225.md) · [December 26](new-contributions-20261226.md).

@@ -1,25 +1,40 @@
-From 58610f9994cd545db02a8d1fde3b22ada26d2fc1 Mon Sep 17 00:00:00 2001
+From c92b00dbf28c989e963b12e88b0ea31b99cbe430 Mon Sep 17 00:00:00 2001
 From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 17:58:24 +0800
-Subject: [PATCH] fix(perf): count completion tokens from server usage in
- test_perf
+Date: Sat, 26 Dec 2026 07:25:49 +0000
+Subject: [PATCH] fix(perf): count completion tokens from server usage in test_perf
 
-The streaming benchmark counted non-empty delta.content chunks, so the tok/s number reflected chunk count instead of generated tokens. Request stream_options.include_usage, drain the stream past finish_reason to receive the usage chunk, and use usage.completion_tokens (falling back to content chunk count when a server reports no usage).
-
-Fixes #680.
+Combined changes for https://github.com/InfiniTensor/InfiniLM/pull/691.
+Base: 422b08cb67c3918372e9c3d4696e56f59d73a2d5
+Head: c92b00dbf28c989e963b12e88b0ea31b99cbe430
 ---
- scripts/test_perf.py | 19 +++++++++++++++----
- 1 file changed, 15 insertions(+), 4 deletions(-)
-
 diff --git a/scripts/test_perf.py b/scripts/test_perf.py
-index 35691181b..9992b6071 100644
+index 35691181b29e0230013d72c64df221d8bd4dbd18..8a87364e5ff37bf822cd92ac4fa51fc1f2ed697e 100644
 --- a/scripts/test_perf.py
 +++ b/scripts/test_perf.py
-@@ -154,13 +154,20 @@ async def benchmark_user(
+@@ -117,8 +117,17 @@ class ImageCollector:
+ 
+ 
+ async def benchmark_user(
+-    client, semaphore, queue, results, user_id, verbose, image_collector=None
++    client,
++    semaphore,
++    queue,
++    results,
++    user_id,
++    verbose,
++    image_collector=None,
++    *,
++    request_usage=True,
+ ):
++    options = {"stream_options": {"include_usage": True}} if request_usage else {}
+     while True:
+         async with semaphore:
+             task_id = await queue.get()
+@@ -154,13 +163,20 @@ async def benchmark_user(
                      model=MODEL,
                      messages=messages,
                      stream=True,
-+                    stream_options={"include_usage": True},
++                    **options,
                  )
  
                  first_token_time = None
@@ -37,7 +52,7 @@ index 35691181b..9992b6071 100644
                      if not chunk.choices:
                          continue
                      delta = chunk.choices[0].delta.content
-@@ -168,10 +175,14 @@ async def benchmark_user(
+@@ -168,10 +184,12 @@ async def benchmark_user(
                          if first_token_time is None:
                              first_token_time = time.time()
                          answer_chunks.append(delta)
@@ -45,13 +60,163 @@ index 35691181b..9992b6071 100644
 -                    if chunk.choices[0].finish_reason is not None:
 -                        break
  
-+                # The usage chunk is sent after the finish_reason chunk, so the
-+                # whole stream must be consumed. Prefer the server-reported
-+                # completion token count; fall back to content chunks only when
-+                # the server does not report usage.
++                # Usage can follow `finish_reason`. Without it, the number of
++                # nonempty content chunks is only an estimate.
 +                total_tokens = (
 +                    usage_tokens if usage_tokens is not None else len(answer_chunks)
 +                )
                  end_time = time.time()
  
                  ttft = first_token_time - start_time if first_token_time else None
+@@ -214,7 +232,7 @@ async def benchmark_user(
+                 queue.task_done()
+ 
+ 
+-async def run_benchmark(verbose=False, image_collector=None):
++async def run_benchmark(verbose=False, image_collector=None, *, request_usage=True):
+     client = AsyncOpenAI(base_url=API_URL, api_key="default")
+     semaphore = asyncio.Semaphore(CONCURRENCY)
+     queue = asyncio.Queue()
+@@ -227,7 +245,14 @@ async def run_benchmark(verbose=False, image_collector=None):
+     users = [
+         asyncio.create_task(
+             benchmark_user(
+-                client, semaphore, queue, results, user_id, verbose, image_collector
++                client,
++                semaphore,
++                queue,
++                results,
++                user_id,
++                verbose,
++                image_collector,
++                request_usage=request_usage,
+             )
+         )
+         for user_id in range(CONCURRENCY)
+@@ -238,6 +263,12 @@ async def run_benchmark(verbose=False, image_collector=None):
+     await asyncio.gather(*users)
+     end_time = time.time()
+ 
++    if not results:
++        raise RuntimeError(
++            "All benchmark requests failed. Use `--verbose` to see request errors. "
++            "If the server rejects `stream_options`, use `--no-stream-options`."
++        )
++
+     total_elapsed_time = end_time - start_time
+     tokens_list = [r[0] for r in results if r and r[0] is not None]
+     latencies = [r[1] for r in results if r and r[1] is not None]
+@@ -274,7 +305,10 @@ async def run_benchmark(verbose=False, image_collector=None):
+     print(sep)
+     print(f"{'Average latency':<{width_label}}: {avg_latency:.2f} s")
+     print(f"{'Average TTFT':<{width_label}}: {avg_ttft:.2f} s")
+-    print(f"{'Avg time per token':<{width_label}}: {avg_ms_per_token:.2f} ms/token")
++    per_token = (
++        f"{avg_ms_per_token:.2f} ms/token" if avg_ms_per_token is not None else "N/A"
++    )
++    print(f"{'Avg time per token':<{width_label}}: {per_token}")
+     print(
+         f"{'Avg Token generation speed':<{width_label}}: {avg_tokens_per_second:.2f} tokens/s"
+     )
+@@ -283,6 +317,12 @@ async def run_benchmark(verbose=False, image_collector=None):
+ if __name__ == "__main__":
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--verbose", action="store_true")
++    parser.add_argument(
++        "--no-stream-options",
++        action="store_true",
++        help="Omit stream_options for older servers. Without usage, token counts "
++        "are estimated from content chunks.",
++    )
+     parser.add_argument("--image-dir", type=str, default=None)
+     parser.add_argument("--mm-port", type=str, default=None)
+     parser.add_argument("--api-url", type=str, default="127.0.0.1:8000")
+@@ -296,4 +336,8 @@ if __name__ == "__main__":
+     if args.image_dir is not None:
+         image_collector = ImageCollector(args.image_dir, port=args.mm_port)
+ 
+-    asyncio.run(run_benchmark(args.verbose, image_collector))
++    asyncio.run(
++        run_benchmark(
++            args.verbose, image_collector, request_usage=not args.no_stream_options
++        )
++    )
+diff --git a/test/scripts/test_perf_stream.py b/test/scripts/test_perf_stream.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0886d5c23b5dfce78b5b637f1d902f2c8c115e92
+--- /dev/null
++++ b/test/scripts/test_perf_stream.py
+@@ -0,0 +1,73 @@
++"""Regression tests for streaming benchmark token counts."""
++
++import importlib.util
++import io
++import sys
++import unittest
++from contextlib import redirect_stdout
++from pathlib import Path
++from types import SimpleNamespace
++from unittest.mock import AsyncMock, Mock, patch
++
++SCRIPT = Path(__file__).resolve().parents[2] / "scripts/test_perf.py"
++spec = importlib.util.spec_from_file_location("perf", SCRIPT)
++perf = importlib.util.module_from_spec(spec)
++with patch.dict(sys.modules, {"openai": Mock()}):
++    spec.loader.exec_module(perf)
++
++
++async def stream(tokens):
++    for content in ("a", "b", None):
++        choice = SimpleNamespace(
++            delta=SimpleNamespace(content=content),
++            finish_reason="stop" if content is None else None,
++        )
++        yield SimpleNamespace(choices=[choice])
++    if tokens is not None:
++        yield SimpleNamespace(
++            choices=[], usage=SimpleNamespace(completion_tokens=tokens)
++        )
++
++
++class TestPerfStream(unittest.IsolatedAsyncioTestCase):
++    async def run_once(self, create, **kwargs):
++        client = Mock()
++        client.chat.completions.create = create
++        with (
++            patch.multiple(
++                perf,
++                AsyncOpenAI=Mock(return_value=client),
++                NUM_REQUESTS=1,
++                CONCURRENCY=1,
++            ),
++            redirect_stdout(io.StringIO()) as output,
++        ):
++            await perf.run_benchmark(**kwargs)
++        return output.getvalue()
++
++    async def test_trailing_usage_overrides_chunk_count(self):
++        for tokens in (6, 0):
++            with self.subTest(tokens=tokens):
++                create = AsyncMock(return_value=stream(tokens))
++                output = await self.run_once(create)
++                self.assertEqual(
++                    create.await_args.kwargs["stream_options"], {"include_usage": True}
++                )
++                self.assertRegex(output, rf"总输出token数\s*: {tokens}\b")
++                if tokens == 0:
++                    self.assertRegex(output, r"Avg time per token\s*: N/A")
++
++    async def test_legacy_server(self):
++        rejected = AsyncMock(side_effect=ValueError("unsupported stream_options"))
++        with self.assertRaisesRegex(RuntimeError, "All .*failed.*--no-stream-options"):
++            await self.run_once(rejected)
++        rejected.assert_awaited_once()
++
++        create = AsyncMock(return_value=stream(None))
++        output = await self.run_once(create, request_usage=False)
++        self.assertNotIn("stream_options", create.await_args.kwargs)
++        self.assertRegex(output, r"总输出token数\s*: 2\b")
++
++
++if __name__ == "__main__":
++    unittest.main()

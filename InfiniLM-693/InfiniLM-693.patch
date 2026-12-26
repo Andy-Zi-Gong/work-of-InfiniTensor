@@ -1,22 +1,31 @@
-From bc25f42142a07821cd0131839618ee792a9991b4 Mon Sep 17 00:00:00 2001
+From 03c7b8537b88d366a11aba982326b75b4aea983f Mon Sep 17 00:00:00 2001
 From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 01:30:02 +0800
-Subject: [PATCH] fix(server): bind localhost by default and add optional API
- key auth
+Date: Sat, 26 Dec 2026 07:21:19 +0000
+Subject: [PATCH] fix(server): bind localhost by default and add optional API key auth
 
-The inference server defaulted to 0.0.0.0 with no authentication. Default to 127.0.0.1 and add an optional --api-key flag that requires Authorization: Bearer <key> on every endpoint except /health. When no key is configured behaviour is unchanged apart from the default bind address.
-
-Fixes #650.
+Combined changes for https://github.com/InfiniTensor/InfiniLM/pull/693.
+Base: 422b08cb67c3918372e9c3d4696e56f59d73a2d5
+Head: 03c7b8537b88d366a11aba982326b75b4aea983f
 ---
- python/infinilm/base_config.py             | 12 ++++++++-
- python/infinilm/server/inference_server.py | 30 +++++++++++++++++++++-
- 2 files changed, 40 insertions(+), 2 deletions(-)
-
+diff --git a/README.md b/README.md
+index ffc05e55d1357a8690219094a339d3d8df108695..98b83c47ff7646b4dbf800acabdb4566caaed496 100644
+--- a/README.md
++++ b/README.md
+@@ -110,6 +110,9 @@ LM 不隐式构建依赖栈，也不安装 Core 的独立 Python runtime。
+       python python/infinilm/server/inference_server.py --device [cpu | nvidia | qy | metax | moore | iluvatar | ali | cambricon | hygon] --model=<path/to/model-dir> --max-new-tokens=MAX_TOKENS --max-batch-size=MAX_BATCH --tp=NDEV --temperature=TEMP --top-p=TOP_P --top-k=TOP_K --host=HOST --port=PORT
+       ```
+     
++    - 服务默认仅监听 `127.0.0.1`，不要求 API 密钥。若需远程访问，请显式指定 `--host`；`--host 0.0.0.0` 会监听所有 IPv4 接口，请限制网络访问并配置 TLS。
++    - 设置 `--api-key <key>` 后，除 `/health` 外的请求均需携带 `Authorization: Bearer <key>` 请求头。通过 Python 创建服务时，使用关键字参数 `InferenceServer(model_path, api_key=key)`。
++
+     - 单卡示例：
+       ```bash
+       CUDA_VISIBLE_DEVICES=0 python python/infinilm/server/inference_server.py --device nvidia --model=/models/9G7B_MHA/ --max-new-tokens=100 --max-batch-size=32 --tp=1 --temperature=1.0 --top-p=0.8 --top-k=1
 diff --git a/python/infinilm/base_config.py b/python/infinilm/base_config.py
-index e6672398d..ab20d28f9 100644
+index e6672398d3cbfc60a560565178dbbb2c5361a4b0..ab20d28f948986265163feeb3203306be4772292 100644
 --- a/python/infinilm/base_config.py
 +++ b/python/infinilm/base_config.py
-@@ -118,6 +118,7 @@ def __init__(self):
+@@ -118,6 +118,7 @@ class BaseConfig:
          # Server parameters
          self.host = self.args.host
          self.port = self.args.port
@@ -24,7 +33,7 @@ index e6672398d..ab20d28f9 100644
          self.endpoint = self.args.endpoint
          self.ignore_eos = self.args.ignore_eos
          self.tool_call_parser = self.args.tool_call_parser
-@@ -388,9 +389,18 @@ def _add_common_args(self):
+@@ -388,9 +389,18 @@ class BaseConfig:
  
          # --- Server parameters ---
          self.parser.add_argument(
@@ -45,10 +54,10 @@ index e6672398d..ab20d28f9 100644
              "--tool-call-parser",
              choices=[
 diff --git a/python/infinilm/server/inference_server.py b/python/infinilm/server/inference_server.py
-index 506d284cd..ea344f5b5 100644
+index 506d284cd1b0b6005f2845b59130ed5be059b03d..945b3b4fe5dafef37f4a855201afffb32f27adb2 100644
 --- a/python/infinilm/server/inference_server.py
 +++ b/python/infinilm/server/inference_server.py
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,7 @@ import asyncio
  import json
  import logging
  import os
@@ -56,18 +65,33 @@ index 506d284cd..ea344f5b5 100644
  import sys
  import time
  import uuid
-@@ -139,8 +140,9 @@ def __init__(
+@@ -139,7 +140,7 @@ class InferenceServer:
          temperature: float = 1.0,
          top_p: float = 0.8,
          top_k: int = 1,
 -        host: str = "0.0.0.0",
 +        host: str = "127.0.0.1",
          port: int = 8000,
-+        api_key: Optional[str] = None,
          enable_graph: bool = False,
          attn_backend: str = "default",
-         use_mla: bool = False,
-@@ -205,6 +207,7 @@ def __init__(
+@@ -153,6 +154,8 @@ class InferenceServer:
+         tool_call_parser: str = "none",
+         chunked_prefill_size: int = 0,
+         enable_mixed_batching: bool = False,
++        *,
++        api_key: Optional[str] = None,
+     ):
+         """Initialize inference server.
+ 
+@@ -181,6 +184,7 @@ class InferenceServer:
+             weight_load_mode: Weight loading mode across tensor-parallel workers.
+             ignore_eos: Whether to ignore EOS tokens during generation.
+             kv_transfer_config: Optional configuration for the KV transfer mechanism.
++            api_key: Optional Bearer token required for all routes except /health.
+         """
+         self.model_path = model_path
+         # vLLM-like served model id: directory name of model_path
+@@ -205,6 +209,7 @@ class InferenceServer:
          self.top_k = top_k
          self.host = host
          self.port = port
@@ -75,7 +99,7 @@ index 506d284cd..ea344f5b5 100644
          self.enable_graph = enable_graph
          self.attn_backend = attn_backend
          self.use_mla = use_mla
-@@ -291,6 +294,30 @@ async def lifespan(app: FastAPI):
+@@ -291,6 +296,31 @@ class InferenceServer:
              self.engine.stop()
  
          app = FastAPI(lifespan=lifespan)
@@ -88,7 +112,8 @@ index 506d284cd..ea344f5b5 100644
 +                # server; every other endpoint requires a Bearer API key.
 +                if request.url.path == "/health":
 +                    return await call_next(request)
-+                scheme, _, token = request.headers.get("authorization", "").partition(" ")
++                authorization = request.headers.get("authorization", "")
++                scheme, _, token = authorization.partition(" ")
 +                if scheme.lower() != "bearer" or not secrets.compare_digest(
 +                    token, api_key
 +                ):
@@ -106,7 +131,7 @@ index 506d284cd..ea344f5b5 100644
          self._register_routes(app)
          return app
  
-@@ -989,6 +1016,7 @@ def main():
+@@ -989,6 +1019,7 @@ def main():
          top_k=cfg.top_k,
          host=cfg.host,
          port=cfg.port,
@@ -114,3 +139,70 @@ index 506d284cd..ea344f5b5 100644
          enable_graph=cfg.enable_graph,
          attn_backend=cfg.attn,
          use_mla=cfg.use_mla,
+diff --git a/test/service/test_agent_protocol.py b/test/service/test_agent_protocol.py
+index 1b610524cbf66bbb387140bf9ffe193f4bcdb86e..626ed73a04479977a6f4e54105640da2894e0044 100644
+--- a/test/service/test_agent_protocol.py
++++ b/test/service/test_agent_protocol.py
+@@ -4,6 +4,7 @@ import ast
+ import asyncio
+ import copy
+ import importlib.util
++import inspect
+ import json
+ import sys
+ import types
+@@ -710,7 +711,7 @@ class FakeEngine:
+         )
+ 
+ 
+-def make_client(text=XML, parser="qwen3_coder"):
++def load_server_class():
+     stubs = {}
+     for name in [
+         "infinilm",
+@@ -751,13 +752,44 @@ def make_client(text=XML, parser="qwen3_coder"):
+     module = load_module(
+         "inference_server_under_test", SERVER / "inference_server.py", stubs
+     )
+-    server = module.InferenceServer("/models/Qwen3.8-27B", tool_call_parser=parser)
++    return module.InferenceServer
++
++
++def make_client(text=XML, parser="qwen3_coder"):
++    server_cls = load_server_class()
++    server = server_cls("/models/Qwen3.8-27B", tool_call_parser=parser)
+     server.engine = FakeEngine(text)
+     app = FastAPI()
+     server._register_routes(app)
+     return TestClient(app), server
+ 
+ 
++def test_server_preserves_positional_arguments_after_port():
++    server_cls = load_server_class()
++    params = inspect.signature(server_cls).parameters
++    port = list(params).index("port")
++    args = [p.default for p in list(params.values())[1 : port + 1]]
++    server = server_cls("model", *args, True, "flash-attn")
++    assert server.enable_graph is True
++    assert server.attn_backend == "flash-attn"
++    assert server.api_key is None
++    assert params["api_key"].kind == inspect.Parameter.KEYWORD_ONLY
++
++
++def test_server_optional_api_key():
++    server_cls = load_server_class()
++    local = server_cls("model")
++    assert local.host == "127.0.0.1"
++    assert TestClient(local._create_app()).get("/v1/models").status_code == 200
++
++    server = server_cls("model", api_key="test-key")
++    client = TestClient(server._create_app())
++    assert client.get("/health").status_code == 200
++    assert client.get("/v1/models").status_code == 401
++    headers = {"Authorization": "Bearer test-key"}
++    assert client.get("/v1/models", headers=headers).status_code == 200
++
++
+ @pytest.mark.parametrize("stream", [False, True])
+ @pytest.mark.parametrize("parser_name", WIRES)
+ def test_http_tool_call_and_history_replay(stream, parser_name):
