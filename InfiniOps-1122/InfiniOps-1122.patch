@@ -1,0 +1,67 @@
+From 8270866023ea85cd800310e3aa413e6b82b6cb2d Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 02:04:58 +0800
+Subject: [PATCH] fix(tuning): store the default tuning cache under the user
+ cache directory
+
+The default tuning.json path was relative to the process working directory, so shared CWDs (containers, CI, shared filesystems) overwrote each other's tuning cache. Default to $XDG_CACHE_HOME/infini_ops/tuning.json (or $HOME/.cache/infini_ops/tuning.json, %LOCALAPPDATA%\\infini_ops\\tuning.json on Windows) and create the parent directory before flushing. INFINI_OPS_TUNING_PATH still overrides the default.
+
+Fixes #1076.
+---
+ src/tuning.cc | 22 ++++++++++++++++++++--
+ 1 file changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/src/tuning.cc b/src/tuning.cc
+index 4f24d4329..ac9a99d57 100644
+--- a/src/tuning.cc
++++ b/src/tuning.cc
+@@ -3,6 +3,7 @@
+ #include <algorithm>
+ #include <cctype>
+ #include <cstdlib>
++#include <filesystem>
+ #include <fstream>
+ #include <iostream>
+ #include <nlohmann/json.hpp>
+@@ -16,7 +17,19 @@ namespace {
+ using Json = nlohmann::json;
+ 
+ constexpr int kTuningCacheVersion = 1;
+-constexpr char kDefaultTuningPath[] = "tuning.json";
++
++std::string DefaultTuningPath() {
++#if defined(_WIN32)
++  const char* base = std::getenv("LOCALAPPDATA");
++  if (base && *base) return std::string{base} + "\\infini_ops\\tuning.json";
++#else
++  const char* xdg = std::getenv("XDG_CACHE_HOME");
++  if (xdg && *xdg) return std::string{xdg} + "/infini_ops/tuning.json";
++  const char* home = std::getenv("HOME");
++  if (home && *home) return std::string{home} + "/.cache/infini_ops/tuning.json";
++#endif
++  return "tuning.json";
++}
+ 
+ bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
+   return value.size() == expected.size() &&
+@@ -129,7 +142,7 @@ void TuningManager::InitializeFromEnvironment() {
+   repeat_count_ = EnvInt("INFINI_OPS_TUNING_REPEAT", kDefaultRepeatCount);
+ 
+   const char* path = std::getenv("INFINI_OPS_TUNING_PATH");
+-  LoadTuningCache(path && *path ? path : kDefaultTuningPath);
++  LoadTuningCache(path && *path ? std::string{path} : DefaultTuningPath());
+ }
+ 
+ void TuningManager::LoadTuningCache(const std::string& json_path) {
+@@ -212,6 +225,11 @@ void TuningManager::Record(std::string_view operator_name, Device::Type device,
+ }
+ 
+ void TuningManager::FlushToDiskLocked() const {
++  const auto parent = std::filesystem::path(json_path_).parent_path();
++  if (!parent.empty()) {
++    std::error_code ignored;
++    std::filesystem::create_directories(parent, ignored);
++  }
+   std::ofstream out(json_path_, std::ios::trunc);
+   if (!out.is_open()) {
+     std::cerr << "[TuningManager] Warning: cannot write tuning cache to "

@@ -1,0 +1,64 @@
+From 439addf959cddd861cd3f4f3e795675d18c3d9ad Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 10:41:04 +0800
+Subject: [PATCH] fix(ppl): respect actual completion length when prompt usage
+ is missing
+
+---
+ scripts/test_ppl_service.py      |  9 +++++++--
+ test/scripts/test_ppl_service.py | 20 ++++++++++++++++++++
+ 2 files changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/test_ppl_service.py b/scripts/test_ppl_service.py
+index 551e7f4cb..d0c821a86 100644
+--- a/scripts/test_ppl_service.py
++++ b/scripts/test_ppl_service.py
+@@ -56,10 +56,15 @@ def _request_nll(
+             "service did not return token_logprobs; enable echo and logprobs on /v1/completions"
+         )
+ 
+-    usage = data.get("usage", {})
++    usage = data.get("usage") or {}
+     prompt_tokens = usage.get("prompt_tokens")
+     if prompt_tokens is None:
+-        prompt_tokens = len(logprobs) - max_tokens
++        # max_tokens is only a limit: generation may stop early or be skipped.
++        completion_tokens = usage.get("completion_tokens")
++        if completion_tokens is None:
++            # Preserve the old estimate only when neither count is available.
++            completion_tokens = max_tokens
++        prompt_tokens = len(logprobs) - completion_tokens
+ 
+     if prompt_tokens < 2 or len(logprobs) < prompt_tokens:
+         raise RuntimeError(
+diff --git a/test/scripts/test_ppl_service.py b/test/scripts/test_ppl_service.py
+index 5bd0b6c65..8fc011cdd 100644
+--- a/test/scripts/test_ppl_service.py
++++ b/test/scripts/test_ppl_service.py
+@@ -78,6 +78,26 @@ def test_request_nll_uses_completions_and_prompt_logprobs(self):
+             timeout=1,
+         )
+ 
++    def test_request_nll_without_prompt_count(self):
++        for usage, generated, max_tokens in [
++            ({"completion_tokens": 1}, [-99.0], 3),
++            ({"completion_tokens": 0}, [], 1),
++            (None, [-99.0], 1),
++            ({}, [-99.0], 1),
++        ]:
++            with self.subTest(usage=usage, max_tokens=max_tokens):
++                choice = {
++                    "logprobs": {"token_logprobs": [None, -0.25, -0.5] + generated},
++                }
++                session = Mock()
++                session.post.return_value = FakeResponse(
++                    {"choices": [choice], "usage": usage}
++                )
++                nll, count = module._request_nll(
++                    session, "http://service", {}, "model", "prompt", max_tokens, 1.0, 1
++                )
++                self.assertEqual((nll, count), (0.75, 2))
++
+     def test_request_nll_rejects_missing_logprobs(self):
+         session = Mock()
+         session.post.return_value = FakeResponse({"choices": [{"logprobs": {}}]})

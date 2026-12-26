@@ -1,0 +1,63 @@
+From 23aef4fda83862ffa70b30c59fa8376c59138ede Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 02:45:51 +0800
+Subject: [PATCH] fix(tuning): record a hardware identity in the tuning cache
+ header
+
+The tuning cache entries were keyed only by operator, device type and signature, so a cache produced on a different GPU model or driver was reused silently.
+
+Store an optional hardware identity (INFINI_OPS_HARDWARE_ID) in the cache file header and ignore the cache when it does not match the current value. Older cache files without the field and an unset identity keep the previous behaviour.
+
+Fixes #1075.
+---
+ src/tuning.cc | 23 ++++++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/src/tuning.cc b/src/tuning.cc
+index 4f24d4329..c67d26608 100644
+--- a/src/tuning.cc
++++ b/src/tuning.cc
+@@ -18,6 +18,14 @@ using Json = nlohmann::json;
+ constexpr int kTuningCacheVersion = 1;
+ constexpr char kDefaultTuningPath[] = "tuning.json";
+ 
++// Optional hardware identity (for example device model or driver version) used
++// to reject a tuning cache produced on different hardware. Unset means
++// "unknown" and preserves the previous behaviour and cache format.
++std::string HardwareIdentity() {
++  const char* value = std::getenv("INFINI_OPS_HARDWARE_ID");
++  return value && *value ? std::string{value} : std::string{};
++}
++
+ bool EqualsIgnoreCase(std::string_view value, std::string_view expected) {
+   return value.size() == expected.size() &&
+          std::equal(value.begin(), value.end(), expected.begin(),
+@@ -160,6 +168,17 @@ void TuningManager::LoadTuningCache(const std::string& json_path) {
+     return;
+   }
+ 
++  const Json* hardware = FindMember(root, "hardware");
++  if (hardware && hardware->is_string() &&
++      hardware->get_ref<const std::string&>() != HardwareIdentity()) {
++    std::cerr << "[TuningManager] Warning: tuning cache was produced on "
++              << "different hardware ("
++              << hardware->get_ref<const std::string&>()
++              << "), ignoring it" << std::endl;
++    cache_.clear();
++    return;
++  }
++
+   for (const auto& entry : *entries) {
+     const Json* operator_name = FindMember(entry, "operator");
+     const Json* device_name = FindMember(entry, "device");
+@@ -228,7 +247,9 @@ void TuningManager::FlushToDiskLocked() const {
+          {"best_implementation", best_implementation}});
+   }
+ 
+-  Json root{{"version", kTuningCacheVersion}, {"entries", std::move(entries)}};
++  Json root{{"version", kTuningCacheVersion},
++            {"hardware", HardwareIdentity()},
++            {"entries", std::move(entries)}};
+   out << root.dump(2) << '\n';
+ }
+ 

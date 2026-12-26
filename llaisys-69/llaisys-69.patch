@@ -1,0 +1,42 @@
+From 0e140eb3564fec4330209b276a33c5d388ab9a9b Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 10:41:04 +0800
+Subject: [PATCH] fix(python): avoid recursion when formatting a Tensor
+
+---
+ python/llaisys/tensor.py | 5 ++++-
+ test/test_tensor_repr.py | 9 +++++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+ create mode 100644 test/test_tensor_repr.py
+
+diff --git a/python/llaisys/tensor.py b/python/llaisys/tensor.py
+index 1466d851e..444eb224d 100644
+--- a/python/llaisys/tensor.py
++++ b/python/llaisys/tensor.py
+@@ -70,7 +70,10 @@ def debug(self):
+         LIB_LLAISYS.tensorDebug(self._tensor)
+ 
+     def __repr__(self):
+-        return f"<Tensor shape={self.shape}, dtype={self.dtype}, device={self.device_type}:{self.device_id}>"
++        return (
++            f"<Tensor shape={self.shape()}, dtype={self.dtype().name}, "
++            f"device={self.device_type().name}:{self.device_id()}>"
++        )
+ 
+     def load(self, data: c_void_p):
+         LIB_LLAISYS.tensorLoad(self._tensor, data)
+diff --git a/test/test_tensor_repr.py b/test/test_tensor_repr.py
+new file mode 100644
+index 000000000..7bdc72dd1
+--- /dev/null
++++ b/test/test_tensor_repr.py
+@@ -0,0 +1,9 @@
++import llaisys
++
++
++def test_tensor_repr():
++    tensor = llaisys.Tensor((2, 3), dtype=llaisys.DataType.I64)
++    assert repr(tensor) == "<Tensor shape=(2, 3), dtype=I64, device=CPU:0>"
++
++    vector = llaisys.Tensor((4,))
++    assert repr(vector) == "<Tensor shape=(4,), dtype=F32, device=CPU:0>"

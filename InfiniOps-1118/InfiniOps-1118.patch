@@ -1,0 +1,34 @@
+From 23befa3c80927db1984105c6e4e2bf38b1f0e60d Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 17:39:13 +0800
+Subject: [PATCH] fix(tuning): preserve automatic-default semantics when tuning
+ is enabled
+
+With tuning enabled ImplicitConfig returned an empty Config for every operator, so kAutomaticDefault operators lost their metadata-driven selection and were routed through online tuning. Mirror DefaultConfig: keep returning Config::Automatic() for those operators while tuning is enabled.
+
+Fixes #1083.
+---
+ src/operator.h | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/src/operator.h b/src/operator.h
+index a3a3d30b3..1be8942c4 100644
+--- a/src/operator.h
++++ b/src/operator.h
+@@ -653,7 +653,15 @@ class Operator : public OperatorBase {
+   }
+ 
+   static Config ImplicitConfig(Device::Type dev_type) {
+-    if (TuningManager::Instance().IsEnabled()) return Config{};
++    if (TuningManager::Instance().IsEnabled()) {
++      // Automatic-default operators keep their metadata-driven selection
++      // semantics while tuning is enabled; an empty Config would send them
++      // through online tuning and pin a recorded implementation instead.
++      if constexpr (detail::AutomaticDefault<Key>::value) {
++        return Config::Automatic();
++      }
++      return Config{};
++    }
+     return DefaultConfig(dev_type);
+   }
+ 

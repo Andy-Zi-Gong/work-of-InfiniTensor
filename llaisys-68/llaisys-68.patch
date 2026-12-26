@@ -1,0 +1,30 @@
+From decc56f86753740d34772a7163969bb53ab842b2 Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 01:45:33 +0800
+Subject: [PATCH] test(self_attention): keep the causal mask on the query
+ device
+
+The reference torch_self_attention() built its causal mask on the CPU, so the CUDA test (--device nvidia) failed on the device mismatch between attn_bias and temp_mask. Build the mask on query.device and drop the no-op attn_bias.to(query.dtype) call.
+
+Fixes #56.
+---
+ test/ops/self_attention.py | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/test/ops/self_attention.py b/test/ops/self_attention.py
+index a042b51be..479f699c5 100644
+--- a/test/ops/self_attention.py
++++ b/test/ops/self_attention.py
+@@ -15,9 +15,10 @@ def torch_self_attention(attn_val, query, key, value, scale):
+     L, S = query.size(-2), key.size(-2)
+     attn_bias = torch.zeros(L, S, dtype=query.dtype, device=query.device)
+ 
+-    temp_mask = torch.ones(L, S, dtype=torch.bool).tril(diagonal=S-L)
++    temp_mask = torch.ones(L, S, dtype=torch.bool, device=query.device).tril(
++        diagonal=S-L
++    )
+     attn_bias.masked_fill_(temp_mask.logical_not(), float("-inf"))
+-    attn_bias.to(query.dtype)
+ 
+     key = key.repeat_interleave(query.size(-3) // key.size(-3), -3)
+     value = value.repeat_interleave(query.size(-3) // value.size(-3), -3)
