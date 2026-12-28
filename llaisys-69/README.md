@@ -5,7 +5,7 @@
 **fix(python): avoid recursion when formatting a Tensor**
 
 - Author: [Andy-Gong](https://github.com/Andy-Zi-Gong)
-- Opened: 2026-12-26 (UTC+8) · Status on 2026-12-26: open
+- Opened: 2026-12-26 (UTC+8) · [Merged 2026-12-28](https://github.com/InfiniTensor/llaisys/commit/e04dbd789ad9bd217e09fbd1005ad0e422b4a4f1)
 - Branch: `Andy-Zi-Gong:fix/tensor-repr` → `InfiniTensor/llaisys:main`
 - [Parent `b280c2e135`](https://github.com/InfiniTensor/llaisys/commit/b280c2e13572c4a48a4b148e1e38359efcbdce5b) → [PR commit `0e140eb356`](https://github.com/InfiniTensor/llaisys/commit/0e140eb3564fec4330209b276a33c5d388ab9a9b)
 

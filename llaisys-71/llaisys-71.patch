@@ -1,0 +1,68 @@
+From 3412a6244f9336e90ff80b46570fd44cbec18892 Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 07:17:46 +0000
+Subject: [PATCH] fix(tensor): print rank-zero tensors without indexing empty metadata
+
+Base: 6bc784fa15512c5273e3828b3be928a27fa1ea2d
+---
+diff --git a/src/tensor/tensor.cpp b/src/tensor/tensor.cpp
+index 2f594bb65d9ce8ee2f0aacd493320d93179cfd24..6ca8427526e001a1fbd8369adec1c5e655dbbb4e 100644
+--- a/src/tensor/tensor.cpp
++++ b/src/tensor/tensor.cpp
+@@ -95,16 +95,19 @@ std::string Tensor::info() const {
+ 
+ template <typename T>
+ void print_data(const T *data, const std::vector<size_t> &shape, const std::vector<ptrdiff_t> &strides, size_t dim) {
+-    if (dim == shape.size() - 1) {
+-        for (size_t i = 0; i < shape[dim]; i++) {
++    if (shape.empty() || dim + 1 == shape.size()) {
++        // A scalar has one value but no dimension or stride to index.
++        const size_t count = shape.empty() ? 1 : shape[dim];
++        const ptrdiff_t stride = shape.empty() ? 0 : strides[dim];
++        for (size_t i = 0; i < count; i++) {
+             if constexpr (std::is_same_v<T, bf16_t> || std::is_same_v<T, fp16_t>) {
+-                std::cout << utils::cast<float>(data[i * strides[dim]]) << " ";
++                std::cout << utils::cast<float>(data[i * stride]) << " ";
+             } else {
+-                std::cout << data[i * strides[dim]] << " ";
++                std::cout << data[i * stride] << " ";
+             }
+         }
+         std::cout << std::endl;
+-    } else if (dim < shape.size() - 1) {
++    } else if (dim + 1 < shape.size()) {
+         for (size_t i = 0; i < shape[dim]; i++) {
+             print_data(data + i * strides[dim], shape, strides, dim + 1);
+         }
+diff --git a/test/test_tensor_debug.py b/test/test_tensor_debug.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..27a6c979c40bf0368822858f0d51e4ea75b91f19
+--- /dev/null
++++ b/test/test_tensor_debug.py
+@@ -0,0 +1,26 @@
++import ctypes
++import subprocess
++import sys
++
++
++def test_scalar_debug():
++    # Capture the C++ stream and isolate a crash in the native debug printer.
++    result = subprocess.run(
++        [sys.executable, __file__, "--print-scalar"],
++        capture_output=True,
++        text=True,
++        check=True,
++    )
++    assert "-37" in result.stdout.split()
++
++
++if __name__ == "__main__":
++    if "--print-scalar" in sys.argv:
++        import llaisys
++
++        scalar = llaisys.Tensor((), dtype=llaisys.DataType.I32)
++        # Initialize CPU storage directly; Tensor.load is an assignment.
++        ctypes.c_int32.from_address(scalar.data_ptr()).value = -37
++        scalar.debug()
++    else:
++        test_scalar_debug()
