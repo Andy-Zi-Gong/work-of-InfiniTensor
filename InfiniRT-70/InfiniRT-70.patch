@@ -1,0 +1,67 @@
+From 38c8909c09c272fa8ea20837d66208ad6209f611 Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:26:43 +0000
+Subject: [PATCH] fix(dtype): preserve NaNs in BFloat16::FromFloat
+
+Base: 375712e4681744e1df91ebd1e663835a778f5bc7
+---
+diff --git a/src/data_type.h b/src/data_type.h
+index be7519b9088a70f4cc3311fcdf2d7e20a82a132e..90aaebd8faa7759851121ae9c975c6299712a602 100644
+--- a/src/data_type.h
++++ b/src/data_type.h
+@@ -155,6 +155,11 @@ struct BFloat16 {
+     std::uint32_t bits32;
+     std::memcpy(&bits32, &val, sizeof(bits32));
+ 
++    // Keep the sign and high payload bits, and force a quiet NaN.
++    if ((bits32 & 0x7fffffffu) > 0x7f800000u) {
++      return {static_cast<std::uint16_t>((bits32 >> 16) | 0x0040u)};
++    }
++
+     const std::uint32_t rounding_bias = 0x00007FFF + ((bits32 >> 16) & 1);
+     std::uint16_t bf16_bits =
+         static_cast<std::uint16_t>((bits32 + rounding_bias) >> 16);
+diff --git a/tests/test_core.cc b/tests/test_core.cc
+index 93e8ce87cb5e3ae6f9cf9441ab28996ca0d7eb5d..91e9e6013ca1dd344b3e5b943177afa8b92869a0 100644
+--- a/tests/test_core.cc
++++ b/tests/test_core.cc
+@@ -3,6 +3,7 @@
+ #include <array>
+ #include <cstddef>
+ #include <cstdint>
++#include <cstring>
+ #include <functional>
+ #include <string>
+ #include <type_traits>
+@@ -196,6 +197,23 @@ void TestDataType(infini::rt::test::TestContext* context) {
+                        DataType::kComplex128, "complex128 should parse.");
+ }
+ 
++void TestBFloat16Conversion(infini::rt::test::TestContext* context) {
++  const auto convert = [](std::uint32_t bits) {
++    float value;
++    std::memcpy(&value, &bits, sizeof(value));
++    return infini::rt::BFloat16::FromFloat(value).bits;
++  };
++
++  context->ExpectEqual(convert(0x7f800001u), std::uint16_t{0x7fc0},
++                       "A low NaN payload must not round to infinity.");
++  context->ExpectEqual(convert(0xffffffffu), std::uint16_t{0xffff},
++                       "A negative NaN must not wrap to zero.");
++  context->ExpectEqual(convert(0x7f800000u), std::uint16_t{0x7f80},
++                       "Positive infinity should remain infinite.");
++  context->ExpectEqual(convert(0x3f808000u), std::uint16_t{0x3f80},
++                       "Finite ties should still round to even.");
++}
++
+ void TestTensorViewRanks(infini::rt::test::TestContext* context) {
+   std::array<float, 512> data{};
+   const Device cpu{Device::Type::kCpu};
+@@ -443,6 +461,7 @@ int main() {
+ 
+   TestDevice(&context);
+   TestDataType(&context);
++  TestBFloat16Conversion(&context);
+   TestTensorViewRanks(&context);
+   TestTensorLikeValueAccessors(&context);
+   TestTensorViewOperations(&context);

@@ -1,0 +1,53 @@
+From f6dfbda06e0e262758aae2eb05bba1d96597a7f5 Mon Sep 17 00:00:00 2001
+From: Andy-Gong <305496412+Andy-Zi-Gong@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:26:39 +0000
+Subject: [PATCH] fix(tensor): detect broadcast axes after singleton dimensions
+
+Base: 375712e4681744e1df91ebd1e663835a778f5bc7
+---
+diff --git a/src/tensor_view.cc b/src/tensor_view.cc
+index 0a1e1d177fc3864a5fd40df3bf568d4dec0df804..247945b8426a3b30f2e4aa487c963ca13b6c5be1 100644
+--- a/src/tensor_view.cc
++++ b/src/tensor_view.cc
+@@ -1,6 +1,5 @@
+ #include "tensor_view.h"
+ 
+-#include <algorithm>
+ #include <cassert>
+ 
+ #include "dispatcher.h"
+@@ -85,10 +84,10 @@ bool TensorView::HasBroadcastDim() const {
+   const ShapeView shape_view = shape();
+   const StridesView strides_view = strides();
+ 
+-  return std::any_of(shape_view.begin(), shape_view.end(),
+-                     [&, i = 0](const auto&) mutable {
+-                       return shape_view[i] != 1 && strides_view[i++] == 0;
+-                     });
++  for (Size axis = 0; axis < shape_view.size(); ++axis) {
++    if (shape_view[axis] != 1 && strides_view[axis] == 0) return true;
++  }
++  return false;
+ }
+ 
+ bool TensorView::IsContiguous() const {
+diff --git a/tests/test_core.cc b/tests/test_core.cc
+index 93e8ce87cb5e3ae6f9cf9441ab28996ca0d7eb5d..d549ecaf95f11be3fd03a935fbcb3bcb87ed9c27 100644
+--- a/tests/test_core.cc
++++ b/tests/test_core.cc
+@@ -349,6 +349,15 @@ void TestTensorViewOperations(infini::rt::test::TestContext* context) {
+   context->Expect(!strided.IsContiguous(),
+                   "`TensorView` with row padding should not be contiguous.");
+ 
++  const TensorView expanded{
++      data.data(), {2, 1, 3}, DataType::kFloat32, cpu, {1, 0, 0}};
++  const TensorView singleton{
++      data.data(), {2, 1, 3}, DataType::kFloat32, cpu, {3, 0, 1}};
++  context->Expect(expanded.HasBroadcastDim(),
++                  "A singleton must not hide a later broadcast dimension.");
++  context->Expect(!singleton.HasBroadcastDim(),
++                  "A zero stride on a singleton alone is not a broadcast.");
++
+   const auto first_shape_view = tensor.shape();
+   const auto second_shape_view = tensor.shape();
+   const auto first_strides_view = tensor.strides();
